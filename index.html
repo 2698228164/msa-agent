@@ -1,0 +1,992 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>MSA 分析 Agent</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{
+  --bg:#f4f6f8; --surface:#ffffff; --surface2:#eef2f5; --surface3:#e3eaef;
+  --ink:#17242e; --muted:#5b6b77; --line:#d7e0e7;
+  --primary:#0b6e7a; --primary-ink:#ffffff; --primary-soft:#d9eef0;
+  --ok:#1c7c43; --ok-bg:#e0f2e6; --warn:#9a6200; --warn-bg:#fdf0d3;
+  --bad:#b3261e; --bad-bg:#fbe3e1; --accent:#e07a2f;
+  --shadow:0 1px 2px rgba(20,40,55,.06),0 8px 24px rgba(20,40,55,.07);
+  --radius:20px;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#10161b; --surface:#1a232b; --surface2:#222e38; --surface3:#2a3945;
+    --ink:#e6edf2; --muted:#9fb0bc; --line:#33434f;
+    --primary:#3fb6c4; --primary-ink:#06272c; --primary-soft:#17393f;
+    --ok:#5fc98a; --ok-bg:#173325; --warn:#e8b34b; --warn-bg:#3a2f12;
+    --bad:#f28b82; --bad-bg:#3d1d1a; --accent:#f0a35e;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-size:15px;line-height:1.6;
+  padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));}
+.wrap{max-width:1080px;margin:0 auto;padding:20px 16px 56px}
+h1{font-size:26px;line-height:1.3;margin:6px 0 6px;font-weight:700;letter-spacing:.01em}
+h2{font-size:19px;margin:0 0 4px;font-weight:700}
+h3{font-size:15px;margin:18px 0 8px;font-weight:700}
+p{margin:6px 0}
+.lede{color:var(--muted);max-width:46em;margin-bottom:18px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:var(--shadow);padding:20px;margin:16px 0}
+.drop{border:2px dashed var(--primary);border-radius:var(--radius);background:var(--primary-soft);
+  padding:28px 20px;text-align:center;cursor:pointer;transition:background .15s,transform .15s}
+.drop:hover,.drop.over{background:var(--surface3)}
+.drop .big{font-size:17px;font-weight:700}
+.drop .sub{color:var(--muted);font-size:13px;margin-top:4px}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;align-items:center}
+button,.btn{appearance:none;border:1px solid var(--line);background:var(--surface2);color:var(--ink);
+  border-radius:999px;padding:10px 20px;font-size:14px;font-weight:600;cursor:pointer;
+  min-height:42px;display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-family:inherit}
+button:hover,.btn:hover{background:var(--surface3)}
+button.primary{background:var(--primary);color:var(--primary-ink);border-color:var(--primary)}
+button.primary:hover{filter:brightness(1.08)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.tol-inputs{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:end}
+.tol-inputs label{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.tol-inputs input{width:130px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;
+  background:var(--surface);color:var(--ink);font-size:14px;min-height:42px;font-family:inherit}
+.hint{font-size:13px;color:var(--muted)}
+#status{margin-top:14px;font-size:14px}
+#warnings{display:none;margin-top:12px;background:var(--warn-bg);color:var(--warn);
+  border-radius:14px;padding:12px 16px;font-size:13.5px}
+#warnings ul{margin:4px 0 0;padding-left:20px}
+.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
+.sum-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px 16px;box-shadow:var(--shadow)}
+.sum-card .name{font-size:13px;color:var(--muted);font-weight:600}
+.sum-card .val{font-size:22px;font-weight:800;margin:2px 0;line-height:1.25}
+.sum-card .sub{font-size:12.5px;color:var(--muted)}
+.chip{display:inline-block;padding:2px 12px;border-radius:999px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.chip.ok{background:var(--ok-bg);color:var(--ok)}
+.chip.warn{background:var(--warn-bg);color:var(--warn)}
+.chip.bad{background:var(--bad-bg);color:var(--bad)}
+.sec-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.sec-head .desc{color:var(--muted);font-size:13.5px}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px}
+th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+th{color:var(--muted);font-weight:600;font-size:13px;background:var(--surface2)}
+tr:last-child td{border-bottom:none}
+.table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table.wrap-table th,table.wrap-table td{white-space:normal;text-align:left;vertical-align:top}
+.verdict-line{border-radius:14px;padding:12px 16px;margin:14px 0 4px;font-size:14.5px}
+.verdict-line.ok{background:var(--ok-bg)} .verdict-line.warn{background:var(--warn-bg)} .verdict-line.bad{background:var(--bad-bg)}
+canvas.chart{width:100%;display:block;margin:10px 0 2px}
+.kpis{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+.kpi{background:var(--surface2);border-radius:14px;padding:10px 16px;min-width:118px}
+.kpi .k{font-size:12px;color:var(--muted);font-weight:600}
+.kpi .v{font-size:19px;font-weight:800;line-height:1.3}
+.note{font-size:13px;color:var(--muted)}
+ul.tight{margin:6px 0;padding-left:20px}
+footer{color:var(--muted);font-size:13px;margin-top:28px;text-align:center}
+.hidden{display:none!important}
+@media (max-width:640px){
+  h1{font-size:22px}.card{padding:16px 14px}
+  th,td{padding:7px 6px;font-size:12.5px}th{white-space:normal}
+  .toolbar button,.toolbar .btn{flex:1 1 auto;justify-content:center}
+}
+@media print{
+  body{background:#fff;color:#000}
+  .no-print{display:none!important}
+  .card,.sum-card{box-shadow:none;border-color:#bbb;break-inside:avoid}
+  .wrap{max-width:none;padding:0}
+  section.card{break-inside:auto}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>上传 Excel，自动生成 MSA 报告</h1>
+  <p class="lede">按 AIAG《测量系统分析》第四版计算 GR&amp;R（交叉型均值-极差法与 ANOVA 法、嵌套型 ANOVA 法）、偏倚、线性、稳定性和属性一致性，并给出判定结论。数据只在本机浏览器解析，不上传服务器。</p>
+
+  <div class="card no-print">
+    <div class="drop" id="drop" role="button" tabindex="0" aria-label="上传 Excel 文件">
+      <div class="big">把填好的 Excel 拖到这里</div>
+      <div class="sub">或点击选择文件（.xlsx / .xls）· 请使用配套模板，工作表名与表头不要改</div>
+    </div>
+    <input type="file" id="file" accept=".xlsx,.xls" class="hidden">
+    <div class="toolbar">
+      <button class="primary" id="btn-sample" type="button">载入示例数据</button>
+      <a class="btn" href="assets/MSA数据模板.xlsx" download>下载 Excel 模板</a>
+      <button id="btn-print" type="button">打印 / 导出 PDF</button>
+    </div>
+    <div class="tol-inputs">
+      <label>公差上限 USL（可选，覆盖模板）<input id="in-usl" type="number" step="any" placeholder="如 10.10"></label>
+      <label>公差下限 LSL（可选，覆盖模板）<input id="in-lsl" type="number" step="any" placeholder="如 9.90"></label>
+      <span class="hint">填了会计算 %公差；不填则用模板参数区的值。</span>
+    </div>
+    <div id="status" class="hint" role="status"></div>
+    <div id="warnings"></div>
+  </div>
+
+  <div id="report"></div>
+
+  <div class="card no-print" id="help">
+    <h2>模板怎么填</h2>
+    <p class="desc note">模板含「说明、GR&amp;R、GR&amp;R嵌套、偏倚、线性、稳定性、属性」7 个工作表，可以只填其中一部分，未填的分析不会出现在报告里。黄色单元格是参数（USL / LSL / 参考值）。空行自动跳过；测量值非数字、判定无法识别的行会被跳过并在上方提示。</p>
+    <div><table class="wrap-table">
+      <tr><th>工作表</th><th>每行填什么</th><th>建议数据量</th></tr>
+      <tr><td>GR&amp;R</td><td>操作员、零件、测量次数、测量值</td><td>交叉型：2–3 位操作员 × 10 个零件 × 每件测 2–3 次，随机顺序、盲测</td></tr>
+      <tr><td>GR&amp;R嵌套</td><td>操作员、零件、测量次数、测量值</td><td>嵌套型（破坏性测量）：3 位操作员 × 每人 10 个不同零件 × 每件测 2 次；零件编号跨操作员不能重复（如 A:1–10、B:11–20、C:21–30）</td></tr>
+      <tr><td>偏倚</td><td>序号、测量值（参考值填参数区）</td><td>对标准件重复测 ≥10 次</td></tr>
+      <tr><td>线性</td><td>参考值、测量值</td><td>量程内约 5 个参考值，每个测 ≥4 次</td></tr>
+      <tr><td>稳定性</td><td>子组、测量值（按时间顺序）</td><td>15–20 个子组，每组 5 个测量值</td></tr>
+      <tr><td>属性</td><td>检验员、零件、判定、标准判定（合格 / 不合格）</td><td>3 位检验员 × 20 个零件 × 每件判 2 次，含临界件</td></tr>
+    </table></div>
+    <h3>判定标准（AIAG 第四版）</h3>
+    <ul class="tight">
+      <li>%GRR ≤10% 且 ndc ≥5：<strong>合格</strong>；10%–30%：<strong>有条件接受</strong>（结合应用重要性、量具成本判断）；&gt;30%：<strong>不合格</strong>。</li>
+      <li>属性一致性：有效性 ≥90%、漏判率 ≤2%、误判率 ≤5% 为合格；有效性 &lt;80% 或漏判 / 误判率 &gt;10% 为不合格；其余为有条件接受。</li>
+      <li>偏倚 / 线性 / 稳定性在各分析小节内注明判定口径。</li>
+    </ul>
+    <p class="note">联网说明：本页通过 CDN 加载 SheetJS 解析库读取 Excel，首次打开需要联网；示例数据与全部计算在本机完成。报告为自动判定，正式审核提交前请由质量工程师复核数据采集方式（盲测、零件代表性等）。</p>
+  </div>
+
+  <footer>MSA 分析 Agent（原型）· 计算依据 AIAG MSA 第四版（2010）</footer>
+</div>
+<script>
+"use strict";
+/*CORE_START*/
+/* ---------- 基础统计与分布 ---------- */
+function mean(a){return a.reduce(function(s,x){return s+x;},0)/a.length;}
+function sd(a){if(a.length<2)return 0;var m=mean(a);return Math.sqrt(a.reduce(function(s,x){return s+(x-m)*(x-m);},0)/(a.length-1));}
+function betacf(a,b,x){var MAXIT=200,EPS=3e-14,FPMIN=1e-300,qab=a+b,qap=a+1,qam=a-1,c=1,d=1-qab*x/qap,h,i,m,m2,aa,del;
+  if(Math.abs(d)<FPMIN)d=FPMIN; d=1/d; h=d;
+  for(i=1;i<=MAXIT;i++){m2=2*i;
+    aa=i*(b-i)*x/((qam+m2)*(a+m2)); d=1+aa*d; if(Math.abs(d)<FPMIN)d=FPMIN;
+    c=1+aa/c; if(Math.abs(c)<FPMIN)c=FPMIN; d=1/d; h*=d*c;
+    aa=-(a+i)*(qab+i)*x/((a+m2)*(qap+m2)); d=1+aa*d; if(Math.abs(d)<FPMIN)d=FPMIN;
+    c=1+aa/c; if(Math.abs(c)<FPMIN)c=FPMIN; d=1/d; del=d*c; h*=del;
+    if(Math.abs(del-1)<EPS)break;}
+  return h;}
+function betainc(a,b,x){if(x<=0)return 0;if(x>=1)return 1;
+  var bt=Math.exp(lgamma(a+b)-lgamma(a)-lgamma(b)+a*Math.log(x)+b*Math.log(1-x));
+  if(x<(a+1)/(a+b+2))return bt*betacf(a,b,x)/a;
+  return 1-bt*betacf(b,a,1-x)/b;}
+function lgamma(x){var c=[0.99999999999980993,676.5203681218851,-1259.1392167224028,771.32342877765313,-176.61502916214059,12.507343278686905,-0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7];
+  if(x<0.5)return Math.log(Math.PI/Math.sin(Math.PI*x))-lgamma(1-x);
+  x-=1;var a=c[0],t=x+7.5,i;for(i=1;i<9;i++)a+=c[i]/(x+i);
+  return 0.5*Math.log(2*Math.PI)+(x+0.5)*Math.log(t)-t+Math.log(a);}
+/* t 分布双侧 p 值 */
+function tPValue(t,df){if(!isFinite(t))return 0;var x=df/(df+t*t);return betainc(df/2,0.5,x);}
+/* F 分布右尾 p 值 */
+function fPValue(f,d1,d2){if(!(f>0))return 1;var x=d2/(d2+d1*f);return betainc(d2/2,d1/2,x);}
+
+function verdictGRR(pctStudy,pctTol,ndc){
+  var pct=Math.max(pctStudy,(pctTol==null?0:pctTol));
+  if(pct>30)return{level:"bad",label:"不合格"};
+  if(pct<=10&&ndc>=5)return{level:"ok",label:"合格"};
+  return{level:"warn",label:"有条件接受"};
+}
+
+/* ---------- GR&R 均值-极差法 ---------- */
+var K1={2:0.8862,3:0.5908,4:0.4857,5:0.4299,6:0.3946,7:0.3698,8:0.3512,9:0.3367,10:0.3249};
+var K2={2:0.7071,3:0.5231,4:0.4467,5:0.4030,6:0.3742,7:0.3534,8:0.3375,9:0.3249,10:0.3146};
+var K3={2:0.7071,3:0.5231,4:0.4467,5:0.4030,6:0.3742,7:0.3534,8:0.3375,9:0.3249,10:0.3146,11:0.3060,12:0.2984,13:0.2915,14:0.2852,15:0.2794,16:0.2740,17:0.2690,18:0.2644,19:0.2602,20:0.2563};
+function kPick(table,n){var keys=Object.keys(table).map(Number);var lo=Math.min.apply(null,keys),hi=Math.max.apply(null,keys);
+  return table[Math.max(lo,Math.min(hi,n))];}
+function groupGRR(rows){ /* rows: [操作员,零件,次数,测量值] */
+  var ops=[],parts=[],cells={},opVals={},partVals={};
+  rows.forEach(function(r){var op=String(r[0]),pt=String(r[1]),v=r[3];
+    if(ops.indexOf(op)<0)ops.push(op); if(parts.indexOf(pt)<0)parts.push(pt);
+    var key=op+"\u0001"+pt; (cells[key]=cells[key]||[]).push(v);
+    (opVals[op]=opVals[op]||[]).push(v); (partVals[pt]=partVals[pt]||[]).push(v);});
+  return{ops:ops,parts:parts,cells:cells,opVals:opVals,partVals:partVals};
+}
+function analyzeGRRAvgRange(rows,usl,lsl){
+  var g=groupGRR(rows),a=g.ops.length,b=g.parts.length;
+  if(a<2||b<2)return{error:"GR&R 至少需要 2 位操作员和 2 个零件。"};
+  var ranges=[],trialCounts=[];
+  Object.keys(g.cells).forEach(function(k){var v=g.cells[k];trialCounts.push(v.length);
+    if(v.length>=2)ranges.push(Math.max.apply(null,v)-Math.min.apply(null,v));});
+  if(!ranges.length)return{error:"GR&R 每个操作员×零件至少需要 2 次测量才能算重复性。"};
+  var r=Math.round(mean(trialCounts));
+  var rBar=mean(ranges),EV=rBar*kPick(K1,r);
+  var opMeans=g.ops.map(function(op){return mean(g.opVals[op]);});
+  var xDiff=Math.max.apply(null,opMeans)-Math.min.apply(null,opMeans);
+  var AV=Math.sqrt(Math.max(0,Math.pow(xDiff*kPick(K2,a),2)-EV*EV/(b*r)));
+  var GRR=Math.sqrt(EV*EV+AV*AV);
+  var partMeans=g.parts.map(function(pt){return mean(g.partVals[pt]);});
+  var Rp=Math.max.apply(null,partMeans)-Math.min.apply(null,partMeans);
+  var PV=Rp*kPick(K3,b),TV=Math.sqrt(GRR*GRR+PV*PV);
+  var tol=(usl!=null&&lsl!=null&&usl>lsl)?usl-lsl:null;
+  var ndc=GRR>0?Math.max(1,Math.floor(1.41*PV/GRR)):Infinity; /* Minitab: ndc 截断取整且最小为 1 */
+  var pct=function(s){return TV>0?s/TV*100:0;};
+  var pctTol=tol?6*GRR/tol*100:null;
+  return{method:"avgRange",ops:a,parts:b,trials:r,rBar:rBar,EV:EV,AV:AV,GRR:GRR,PV:PV,TV:TV,
+    xDiff:xDiff,Rp:Rp,opMeans:opMeans,opNames:g.ops,partMeans:partMeans,partNames:g.parts,
+    pctEV:pct(EV),pctAV:pct(AV),pctGRR:pct(GRR),pctPV:pct(PV),pctTol:pctTol,tol:tol,ndc:ndc,
+    verdict:verdictGRR(pct(GRR),pctTol,ndc)};
+}
+
+/* ---------- GR&R ANOVA 法（双因子含交互，平衡数据） ---------- */
+function analyzeGRRANOVA(rows,usl,lsl){
+  var g=groupGRR(rows),a=g.ops.length,b=g.parts.length;
+  if(a<2||b<2)return{error:"ANOVA 至少需要 2 位操作员和 2 个零件。"};
+  var r=null,balanced=true;
+  g.ops.forEach(function(op){g.parts.forEach(function(pt){
+    var v=g.cells[op+"\u0001"+pt]; if(!v||!v.length)balanced=false;
+    else if(r===null)r=v.length; else if(v.length!==r)balanced=false;});});
+  if(!balanced||r<2)return{error:"ANOVA 法要求平衡数据（每位操作员对每个零件测量次数相同且 ≥2），当前数据不平衡，仅给出均值-极差法结果。"};
+  var all=rows.map(function(x){return x[3];}),grand=mean(all);
+  var cellMean={},opMean={},partMean={};
+  g.ops.forEach(function(op){opMean[op]=mean(g.opVals[op]);});
+  g.parts.forEach(function(pt){partMean[pt]=mean(g.partVals[pt]);});
+  var ssA=0,ssB=0,ssAB=0,ssE=0;
+  g.ops.forEach(function(op){ssA+=b*r*Math.pow(opMean[op]-grand,2);});
+  g.parts.forEach(function(pt){ssB+=a*r*Math.pow(partMean[pt]-grand,2);});
+  g.ops.forEach(function(op){g.parts.forEach(function(pt){
+    var v=g.cells[op+"\u0001"+pt],cm=mean(v);cellMean[op+"\u0001"+pt]=cm;
+    ssAB+=r*Math.pow(cm-opMean[op]-partMean[pt]+grand,2);
+    v.forEach(function(x){ssE+=Math.pow(x-cm,2);});});});
+  var dfA=a-1,dfB=b-1,dfAB=(a-1)*(b-1),dfE=a*b*(r-1);
+  var msA=ssA/dfA,msB=ssB/dfB,msAB=ssAB/dfAB,msE=ssE/dfE;
+  var fAB=msE>0?msAB/msE:Infinity,pAB=fPValue(fAB,dfAB,dfE);
+  var alphaRemove=0.05; /* 与现行 Minitab 默认一致；AIAG 手册及旧版 Minitab 用 0.25 */
+  var pooled=pAB>alphaRemove;
+  var varE,varA,varB,varAB,msEp=null;
+  if(pooled){
+    msEp=(ssAB+ssE)/(dfAB+dfE); varE=msEp; varAB=0;
+    varA=Math.max(0,(msA-msEp)/(b*r)); varB=Math.max(0,(msB-msEp)/(a*r));
+  }else{
+    varE=msE; varAB=Math.max(0,(msAB-msE)/r);
+    varA=Math.max(0,(msA-msAB)/(b*r)); varB=Math.max(0,(msB-msAB)/(a*r));
+  }
+  var EV=Math.sqrt(varE),AV=Math.sqrt(varA+varAB),GRR=Math.sqrt(varE+varA+varAB),
+      PV=Math.sqrt(varB),TV=Math.sqrt(varE+varA+varAB+varB);
+  var tol=(usl!=null&&lsl!=null&&usl>lsl)?usl-lsl:null;
+  var ndc=GRR>0?Math.max(1,Math.floor(1.41*PV/GRR)):Infinity; /* Minitab: ndc 截断取整且最小为 1 */
+  var pctS=function(s){return TV>0?s/TV*100:0;};
+  var pctC=function(v){return TV>0?v/(TV*TV)*100:0;};
+  var pctTol=tol?6*GRR/tol*100:null;
+  var fWith={A:msAB>0?msA/msAB:Infinity,B:msAB>0?msB/msAB:Infinity,AB:fAB};
+  var pWith={A:fPValue(fWith.A,dfA,dfAB),B:fPValue(fWith.B,dfB,dfAB),AB:pAB};
+  var fWithout=null,pWithout=null;
+  if(pooled&&msEp>0){fWithout={A:msA/msEp,B:msB/msEp};
+    pWithout={A:fPValue(fWithout.A,dfA,dfAB+dfE),B:fPValue(fWithout.B,dfB,dfAB+dfE)};}
+  return{method:"anova",ops:a,parts:b,trials:r,pooled:pooled,alphaRemove:alphaRemove,pAB:pAB,fAB:fAB,
+    fWith:fWith,pWith:pWith,fWithout:fWithout,pWithout:pWithout,
+    ss:{A:ssA,B:ssB,AB:ssAB,E:ssE},df:{A:dfA,B:dfB,AB:dfAB,E:dfE},
+    ms:{A:msA,B:msB,AB:msAB,E:msE,Ep:msEp},
+    varE:varE,varA:varA,varAB:varAB,varB:varB,
+    EV:EV,AV:AV,GRR:GRR,PV:PV,TV:TV,
+    pctEV:pctS(EV),pctAV:pctS(AV),pctGRR:pctS(GRR),pctPV:pctS(PV),
+    contribEV:pctC(varE),contribAV:pctC(varA+varAB),contribGRR:pctC(varE+varA+varAB),contribPV:pctC(varB),
+    pctTol:pctTol,tol:tol,ndc:ndc,verdict:verdictGRR(pctS(GRR),pctTol,ndc)};
+}
+
+/* ---------- GR&R 嵌套型 ANOVA 法（零件嵌套于操作员，破坏性测量，平衡数据） ---------- */
+function analyzeGRRNested(rows,usl,lsl){
+  var ops=[],opParts={},cells={},opVals={},partOwner={},dupParts=[];
+  rows.forEach(function(r){var op=String(r[0]),pt=String(r[1]),v=r[3];
+    if(ops.indexOf(op)<0){ops.push(op);opParts[op]=[];opVals[op]=[];}
+    if(opParts[op].indexOf(pt)<0)opParts[op].push(pt);
+    if(partOwner[pt]!==undefined&&partOwner[pt]!==op&&dupParts.indexOf(pt)<0)dupParts.push(pt);
+    partOwner[pt]=op;
+    var key=op+"\u0001"+pt; (cells[key]=cells[key]||[]).push(v); opVals[op].push(v);});
+  var a=ops.length;
+  if(a<2)return{error:"嵌套型 GR&R 至少需要 2 位操作员。"};
+  if(dupParts.length)return{error:"零件编号 "+dupParts.slice(0,5).join("、")+(dupParts.length>5?" 等":"")+
+    " 同时出现在多位操作员名下——这是交叉设计，不是嵌套设计。请改用「GR&R」工作表（交叉型）；"+
+    "若各操作员测的其实是不同零件，请把零件编号改成跨操作员不重复（如 A:1–10、B:11–20、C:21–30）后重试。"};
+  var p=opParts[ops[0]].length,r=null,balanced=true;
+  ops.forEach(function(op){
+    if(opParts[op].length!==p)balanced=false;
+    opParts[op].forEach(function(pt){var v=cells[op+"\u0001"+pt];
+      if(r===null)r=v.length; else if(v.length!==r)balanced=false;});});
+  if(p<2)return{error:"嵌套型 GR&R 每位操作员至少需要 2 个零件。"};
+  if(!balanced||r<2)return{error:"嵌套型 GR&R 要求平衡数据（每位操作员的零件数相同、每个零件测量次数相同且 ≥2），"+
+    "当前数据不平衡，已拒绝计算（方差分量公式按平衡设计估计）。请补齐或删去多余行后重试。"};
+  var all=rows.map(function(x){return x[3];}),grand=mean(all);
+  var opMean={};ops.forEach(function(op){opMean[op]=mean(opVals[op]);});
+  var ssA=0,ssP=0,ssE=0;
+  ops.forEach(function(op){ssA+=p*r*Math.pow(opMean[op]-grand,2);
+    opParts[op].forEach(function(pt){var v=cells[op+"\u0001"+pt],cm=mean(v);
+      ssP+=r*Math.pow(cm-opMean[op],2);
+      v.forEach(function(x){ssE+=Math.pow(x-cm,2);});});});
+  var dfA=a-1,dfP=a*(p-1),dfE=a*p*(r-1),dfT=a*p*r-1;
+  var msA=ssA/dfA,msP=ssP/dfP,msE=ssE/dfE;
+  /* Minitab 嵌套口径：操作员 F 以 MS零件(操作员) 为分母，零件(操作员) F 以 MS误差 为分母 */
+  var fA=msP>0?msA/msP:(msA>0?Infinity:0),fP=msE>0?msP/msE:(msP>0?Infinity:0);
+  var pA=fPValue(fA,dfA,dfP),pP=fPValue(fP,dfP,dfE);
+  var varE=msE;
+  var varPartRaw=(msP-msE)/r,varOpRaw=(msA-msP)/(p*r);
+  var varPart=Math.max(0,varPartRaw),varOp=Math.max(0,varOpRaw);
+  var EV=Math.sqrt(varE),AV=Math.sqrt(varOp),GRR=Math.sqrt(varE+varOp),
+      PV=Math.sqrt(varPart),TV=Math.sqrt(varE+varOp+varPart);
+  var tol=(usl!=null&&lsl!=null&&usl>lsl)?usl-lsl:null;
+  var ndc=GRR>0?Math.max(1,Math.floor(1.41*PV/GRR)):Infinity; /* Minitab: ndc 截断取整且最小为 1 */
+  var pctS=function(s){return TV>0?s/TV*100:0;};
+  var pctC=function(v){return TV>0?v/(TV*TV)*100:0;};
+  var pctTol=tol?6*GRR/tol*100:null;
+  return{method:"nested",ops:a,partsPerOp:p,parts:a*p,trials:r,
+    ss:{A:ssA,P:ssP,E:ssE,T:ssA+ssP+ssE},df:{A:dfA,P:dfP,E:dfE,T:dfT},
+    ms:{A:msA,P:msP,E:msE},f:{A:fA,P:fP},p:{A:pA,P:pP},
+    varE:varE,varOp:varOp,varPart:varPart,
+    opTruncated:varOpRaw<0,partTruncated:varPartRaw<0,
+    EV:EV,AV:AV,GRR:GRR,PV:PV,TV:TV,
+    pctEV:pctS(EV),pctAV:pctS(AV),pctGRR:pctS(GRR),pctPV:pctS(PV),
+    contribEV:pctC(varE),contribAV:pctC(varOp),contribGRR:pctC(varE+varOp),contribPV:pctC(varPart),
+    pctTol:pctTol,tol:tol,ndc:ndc,verdict:verdictGRR(pctS(GRR),pctTol,ndc)};
+}
+
+/* ---------- 偏倚 ---------- */
+function analyzeBias(values,ref,usl,lsl){
+  if(ref==null||isNaN(ref))return{error:"偏倚分析缺少参考值，请在模板参数区填写「参考值」。"};
+  if(values.length<3)return{error:"偏倚分析至少需要 3 个测量值。"};
+  var m=mean(values),s=sd(values),n=values.length,bias=m-ref;
+  var se=s/Math.sqrt(n),t=se>0?bias/se:(bias===0?0:Infinity),p=tPValue(t,n-1);
+  var tol=(usl!=null&&lsl!=null&&usl>lsl)?usl-lsl:null;
+  var pctTol=tol?Math.abs(bias)/tol*100:null;
+  var verdict;
+  if(p>=0.05)verdict={level:"ok",label:"合格"};
+  else if(pctTol!=null&&pctTol>10)verdict={level:"bad",label:"不合格"};
+  else verdict={level:"warn",label:"有条件接受"};
+  return{values:values,n:n,mean:m,sd:s,ref:ref,bias:bias,t:t,p:p,pctTol:pctTol,tol:tol,verdict:verdict};
+}
+
+/* ---------- 线性 ---------- */
+function analyzeLinear(rows){ /* rows:[参考值,测量值] */
+  if(rows.length<6)return{error:"线性分析数据太少（建议 5 个参考值 × 每值 ≥4 次）。"};
+  var xs=rows.map(function(r){return r[0];}),ys=rows.map(function(r){return r[1]-r[0];});
+  var refs=[];xs.forEach(function(x){if(refs.indexOf(x)<0)refs.push(x);});
+  if(refs.length<3)return{error:"线性分析至少需要 3 个不同的参考值。"};
+  var mx=mean(xs),my=mean(ys),sxx=0,sxy=0,syy=0;
+  xs.forEach(function(x,i){sxx+=(x-mx)*(x-mx);sxy+=(x-mx)*(ys[i]-my);syy+=(ys[i]-my)*(ys[i]-my);});
+  var slope=sxy/sxx,intercept=my-slope*mx;
+  var ssRes=0;xs.forEach(function(x,i){var e=ys[i]-(intercept+slope*x);ssRes+=e*e;});
+  var r2=syy>0?1-ssRes/syy:0,n=xs.length;
+  var seSlope=n>2?Math.sqrt(ssRes/(n-2)/sxx):0;
+  var t=seSlope>0?slope/seSlope:0,p=tPValue(t,n-2);
+  var seIntercept=n>2?Math.sqrt(ssRes/(n-2)*(1/n+mx*mx/sxx)):0;
+  var tIntercept=seIntercept>0?intercept/seIntercept:0,pIntercept=tPValue(tIntercept,n-2);
+  var pctLinearity=Math.abs(slope)*100;
+  var verdict=pctLinearity<=5?{level:"ok",label:"合格"}:(pctLinearity<=10?{level:"warn",label:"有条件接受"}:{level:"bad",label:"不合格"});
+  var byRef=refs.slice().sort(function(u,v){return u-v;}).map(function(ref){
+    var vs=rows.filter(function(r){return r[0]===ref;}).map(function(r){return r[1];});
+    return{ref:ref,n:vs.length,mean:mean(vs),bias:mean(vs)-ref};});
+  return{rows:rows,xs:xs,ys:ys,slope:slope,intercept:intercept,r2:r2,t:t,p:p,
+    tIntercept:tIntercept,pIntercept:pIntercept,
+    pctLinearity:pctLinearity,byRef:byRef,verdict:verdict};
+}
+
+/* ---------- 稳定性 Xbar-R ---------- */
+var XBAR_CONST={2:[1.880,0,3.267],3:[1.023,0,2.574],4:[0.729,0,2.282],5:[0.577,0,2.115],
+  6:[0.483,0,2.004],7:[0.419,0.076,1.924],8:[0.373,0.136,1.864],9:[0.337,0.184,1.816],10:[0.308,0.223,1.777]};
+function analyzeStability(rows){ /* rows:[子组,测量值] 按时间顺序 */
+  var order=[],groups={};
+  rows.forEach(function(r){var k=String(r[0]);
+    if(order.indexOf(k)<0){order.push(k);groups[k]=[];} groups[k].push(r[1]);});
+  if(order.length<5)return{error:"稳定性分析至少需要 5 个子组（建议 15–20 个）。"};
+  var minSize=Math.min.apply(null,order.map(function(k){return groups[k].length;}));
+  if(minSize<2)return{error:"稳定性每个子组至少需要 2 个测量值。"};
+  var n=Math.min(minSize,10),truncated=order.some(function(k){return groups[k].length>n;});
+  var subs=order.map(function(k){var v=groups[k].slice(0,n);
+    return{name:k,values:v,xbar:mean(v),range:Math.max.apply(null,v)-Math.min.apply(null,v)};});
+  var xbb=mean(subs.map(function(s){return s.xbar;}));
+  var rBar=mean(subs.map(function(s){return s.range;}));
+  var c=XBAR_CONST[n],A2=c[0],D3=c[1],D4=c[2];
+  var uclX=xbb+A2*rBar,lclX=xbb-A2*rBar,uclR=D4*rBar,lclR=D3*rBar;
+  subs.forEach(function(s){s.oocX=s.xbar>uclX||s.xbar<lclX;s.oocR=s.range>uclR||s.range<lclR;});
+  var ooc=subs.filter(function(s){return s.oocX||s.oocR;});
+  var verdict=ooc.length===0?{level:"ok",label:"稳定"}:{level:"bad",label:"不稳定"};
+  return{subs:subs,n:n,truncated:truncated,xbb:xbb,rBar:rBar,
+    uclX:uclX,lclX:lclX,uclR:uclR,lclR:lclR,ooc:ooc,verdict:verdict};
+}
+
+/* ---------- 属性一致性 ---------- */
+function normJudge(v){
+  if(v==null)return null;
+  if(typeof v==="number")return v===1?true:(v===0?false:null);
+  var s=String(v).trim().toLowerCase();
+  if(["不合格","ng","fail","不良","不通过","0","false","no"].indexOf(s)>=0)return false;
+  if(["合格","ok","pass","良品","通过","1","true","yes"].indexOf(s)>=0)return true;
+  return null;
+}
+function kappa(pairs){ /* pairs:[判定,标准] 布尔 */
+  var n=pairs.length;if(!n)return null;
+  var po=pairs.filter(function(p){return p[0]===p[1];}).length/n;
+  var pJudge=pairs.filter(function(p){return p[0];}).length/n;
+  var pStd=pairs.filter(function(p){return p[1];}).length/n;
+  var pe=pJudge*pStd+(1-pJudge)*(1-pStd);
+  return pe>=1?1:(po-pe)/(1-pe);
+}
+function fleissKappa(groups){ /* groups: 每零件一组布尔判定；Minitab 属性一致性用 Fleiss Kappa */
+  var usable=groups.filter(function(g){return g.length>=2;});
+  if(!usable.length)return null;
+  var totalRatings=0,totalTrue=0,pSum=0;
+  usable.forEach(function(g){var n=g.length,k=g.filter(function(x){return x;}).length;
+    totalRatings+=n;totalTrue+=k;
+    pSum+=(k*k+(n-k)*(n-k)-n)/(n*(n-1));});
+  var pBar=pSum/usable.length,pTrue=totalTrue/totalRatings;
+  var pe=pTrue*pTrue+(1-pTrue)*(1-pTrue);
+  return pe>=1?1:(pBar-pe)/(1-pe);
+}
+function attrStats(rows){ /* rows:[检验员,零件,判定bool,标准bool] */
+  var total=rows.length,correct=rows.filter(function(r){return r[2]===r[3];}).length;
+  var stdBad=rows.filter(function(r){return !r[3];}),stdGood=rows.filter(function(r){return r[3];});
+  var miss=stdBad.length?stdBad.filter(function(r){return r[2];}).length/stdBad.length*100:null;
+  var falseAlarm=stdGood.length?stdGood.filter(function(r){return !r[2];}).length/stdGood.length*100:null;
+  var byPart={};
+  rows.forEach(function(r){var k=r[0]+"\u0001"+r[1];(byPart[k]=byPart[k]||[]).push(r);});
+  var keys=Object.keys(byPart);
+  var within=keys.length?keys.filter(function(k){var v=byPart[k];
+    return v.every(function(r){return r[2]===v[0][2];});}).length/keys.length*100:null;
+  var vsStd=keys.length?keys.filter(function(k){return byPart[k].every(function(r){return r[2]===r[3];});}).length/keys.length*100:null;
+  return{total:total,effectiveness:total?correct/total*100:null,miss:miss,falseAlarm:falseAlarm,
+    within:within,vsStd:vsStd,kappa:kappa(rows.map(function(r){return[r[2],r[3]];})),
+    fleissVsStd:fleissKappa(keys.map(function(k){var v=byPart[k];
+      return v.map(function(r){return r[2];}).concat([v[0][3]]);}))};
+}
+function analyzeAttribute(rows){
+  if(rows.length<10)return{error:"属性一致性数据太少（建议 3 位检验员 × 20 个零件 × 每件判 2 次）。"};
+  var inspectors=[];rows.forEach(function(r){if(inspectors.indexOf(r[0])<0)inspectors.push(r[0]);});
+  var per=inspectors.map(function(ins){
+    var s=attrStats(rows.filter(function(r){return r[0]===ins;}));s.name=ins;return s;});
+  var overall=attrStats(rows);
+  var partKeys=[];rows.forEach(function(r){if(partKeys.indexOf(r[1])<0)partKeys.push(r[1]);});
+  var partGroups=partKeys.map(function(pt){return rows.filter(function(r){return r[1]===pt;});});
+  overall.between=partGroups.length?partGroups.filter(function(v){
+    return v.every(function(r){return r[2]===v[0][2];});}).length/partGroups.length*100:null;
+  overall.allVsStd=partGroups.length?partGroups.filter(function(v){
+    return v.every(function(r){return r[2]===r[3];});}).length/partGroups.length*100:null;
+  overall.fleissBetween=fleissKappa(partGroups.map(function(v){return v.map(function(r){return r[2];});}));
+  overall.fleissAllVsStd=fleissKappa(partGroups.map(function(v){
+    return v.map(function(r){return r[2];}).concat([v[0][3]]);}));
+  var verdict;
+  if(overall.effectiveness<80||(overall.miss!=null&&overall.miss>10)||(overall.falseAlarm!=null&&overall.falseAlarm>10))
+    verdict={level:"bad",label:"不合格"};
+  else if(overall.effectiveness>=90&&(overall.miss==null||overall.miss<=2)&&(overall.falseAlarm==null||overall.falseAlarm<=5))
+    verdict={level:"ok",label:"合格"};
+  else verdict={level:"warn",label:"有条件接受"};
+  return{per:per,overall:overall,verdict:verdict};
+}
+
+/* ---------- Excel 解析（按表名与表头定位，不写死行号） ---------- */
+function cellStr(v){return v==null?"":String(v).trim();}
+function cellNum(v){if(typeof v==="number")return isFinite(v)?v:null;
+  if(v==null)return null;var s=String(v).trim();if(s==="")return null;
+  var n=Number(s);return isFinite(n)?n:null;}
+function sheetParams(rows){
+  var params={};
+  rows.forEach(function(r){if(!r)return;
+    for(var i=0;i<r.length-1;i++){var label=cellStr(r[i]).toUpperCase();
+      if(label==="USL"||label==="LSL"||label==="参考值"||label==="REFERENCE"){
+        var v=cellNum(r[i+1]);if(v!=null)params[label==="REFERENCE"?"参考值":label]=v;}}});
+  return params;
+}
+function findHeader(rows,keywords){
+  for(var i=0;i<rows.length;i++){var r=rows[i]||[];
+    var texts=r.map(cellStr);
+    var hit=keywords.every(function(k){return texts.some(function(t){return t.indexOf(k)>=0;});});
+    if(hit){
+      var cols={};
+      keywords.forEach(function(k){cols[k]=texts.findIndex(function(t){return t.indexOf(k)>=0;});});
+      return{row:i,cols:cols};
+    }}
+  return null;
+}
+function parseSheets(sheets){ /* sheets:{表名: 二维数组} */
+  var out={warnings:[],data:{}};
+  function pick(patterns,exclude){var names=Object.keys(sheets);
+    for(var i=0;i<names.length;i++){var n=names[i];
+      if(exclude&&exclude.test(n))continue;
+      if(patterns.some(function(p){return p.test(n);}))return{name:n,rows:sheets[n]||[]};}
+    return null;}
+  function parseGRRRows(sheet,label){
+    var h=findHeader(sheet.rows,["操作员","零件","测量值"]);
+    if(!h){out.warnings.push("「"+sheet.name+"」表未找到表头（操作员/零件/测量值），已跳过"+label+"。");return null;}
+    var rows=[],skipped=0;
+    dataRows(sheet,h).forEach(function(r,idx){if(isEmpty(r))return;
+      var v=cellNum(r[h.cols["测量值"]]),op=cellStr(r[h.cols["操作员"]]),pt=cellStr(r[h.cols["零件"]]);
+      if(v==null||!op||!pt){skipped++;return;}
+      rows.push([op,pt,idx+1,v]);});
+    if(skipped)out.warnings.push("「"+sheet.name+"」表跳过 "+skipped+" 行（操作员/零件为空或测量值非数字）。");
+    return rows.length?{rows:rows,params:sheetParams(sheet.rows)}:null;
+  }
+  function dataRows(sheet,header){return sheet.rows.slice(header.row+1);}
+  function isEmpty(r){return !r||r.every(function(v){return v==null||cellStr(v)==="";});}
+
+  var s=pick([/嵌套/,/nested/i]);
+  if(s){var nd=parseGRRRows(s,"嵌套型 GR&R");if(nd)out.data.grrNested=nd;}
+
+  s=pick([/GR&R/i,/GRR/i,/重复/],/嵌套|nested/i);
+  if(s){var cd=parseGRRRows(s," GR&R");if(cd)out.data.grr=cd;}
+
+  s=pick([/偏倚/,/bias/i]);
+  if(s){var h2=findHeader(s.rows,["测量值"]);
+    if(!h2)out.warnings.push("「"+s.name+"」表未找到表头（测量值），已跳过偏倚。");
+    else{var vals=[],sk2=0;
+      dataRows(s,h2).forEach(function(r){if(isEmpty(r))return;
+        var v=cellNum(r[h2.cols["测量值"]]);if(v==null){sk2++;return;}vals.push(v);});
+      if(sk2)out.warnings.push("「"+s.name+"」表跳过 "+sk2+" 行（测量值非数字）。");
+      if(vals.length)out.data.bias={values:vals,params:sheetParams(s.rows)};}}
+
+  s=pick([/线性/,/linear/i]);
+  if(s){var h3=findHeader(s.rows,["参考值","测量值"]);
+    if(!h3)out.warnings.push("「"+s.name+"」表未找到表头（参考值/测量值），已跳过线性。");
+    else{var lr=[],sk3=0;
+      dataRows(s,h3).forEach(function(r){if(isEmpty(r))return;
+        var x=cellNum(r[h3.cols["参考值"]]),y=cellNum(r[h3.cols["测量值"]]);
+        if(x==null||y==null){sk3++;return;}lr.push([x,y]);});
+      if(sk3)out.warnings.push("「"+s.name+"」表跳过 "+sk3+" 行（参考值或测量值非数字）。");
+      if(lr.length)out.data.linear={rows:lr,params:sheetParams(s.rows)};}}
+
+  s=pick([/稳定/,/stability/i]);
+  if(s){var h4=findHeader(s.rows,["子组","测量值"]);
+    if(!h4)out.warnings.push("「"+s.name+"」表未找到表头（子组/测量值），已跳过稳定性。");
+    else{var sr=[],sk4=0;
+      dataRows(s,h4).forEach(function(r){if(isEmpty(r))return;
+        var v=cellNum(r[h4.cols["测量值"]]),grp=cellStr(r[h4.cols["子组"]]);
+        if(v==null||!grp){sk4++;return;}sr.push([grp,v]);});
+      if(sk4)out.warnings.push("「"+s.name+"」表跳过 "+sk4+" 行（子组为空或测量值非数字）。");
+      if(sr.length)out.data.stability={rows:sr,params:sheetParams(s.rows)};}}
+
+  s=pick([/属性/,/attribute/i]);
+  if(s){var h5=findHeader(s.rows,["检验员","零件","判定","标准"]);
+    if(!h5)out.warnings.push("「"+s.name+"」表未找到表头（检验员/零件/判定/标准判定），已跳过属性一致性。");
+    else{var ar=[],sk5=0;
+      /* 「判定」列须避开「标准判定」列 */
+      var judgeCol=-1,stdCol=h5.cols["标准"];
+      (s.rows[h5.row]||[]).forEach(function(c,i){var t=cellStr(c);
+        if(t.indexOf("判定")>=0&&t.indexOf("标准")<0&&judgeCol<0)judgeCol=i;});
+      if(judgeCol<0)judgeCol=h5.cols["判定"];
+      dataRows(s,h5).forEach(function(r){if(isEmpty(r))return;
+        var ins=cellStr(r[h5.cols["检验员"]]),pt=cellStr(r[h5.cols["零件"]]);
+        var j=normJudge(r[judgeCol]),std=normJudge(r[stdCol]);
+        if(!ins||!pt||j===null||std===null){sk5++;return;}
+        ar.push([ins,pt,j,std]);});
+      if(sk5)out.warnings.push("「"+s.name+"」表跳过 "+sk5+" 行（判定无法识别，请填合格/不合格）。");
+      if(ar.length)out.data.attribute={rows:ar,params:sheetParams(s.rows)};}}
+
+  return out;
+}
+/*CORE_END*/
+
+/* ---------- 界面与报告渲染 ---------- */
+var SAMPLE={"grr":{"rows":[["操作员A","零件1",1,9.94],["操作员A","零件1",2,9.946],["操作员A","零件1",3,9.952],["操作员A","零件2",1,9.976],["操作员A","零件2",2,9.982],["操作员A","零件2",3,9.973],["操作员A","零件3",1,10.012],["操作员A","零件3",2,10.003],["操作员A","零件3",3,10.009],["操作员A","零件4",1,10.033],["操作员A","零件4",2,10.039],["操作员A","零件4",3,10.03],["操作员A","零件5",1,9.969],["操作员A","零件5",2,9.96],["操作员A","零件5",3,9.966],["操作员A","零件6",1,10.05],["操作员A","零件6",2,10.056],["操作员A","零件6",3,10.062],["操作员A","零件7",1,9.996],["操作员A","零件7",2,10.002],["操作员A","零件7",3,9.993],["操作员A","零件8",1,10.032],["操作员A","零件8",2,10.023],["操作员A","零件8",3,10.029],["操作员A","零件9",1,9.953],["操作员A","零件9",2,9.959],["操作员A","零件9",3,9.95],["操作员A","零件10",1,10.049],["操作员A","零件10",2,10.04],["操作员A","零件10",3,10.046],["操作员B","零件1",1,9.954],["操作员B","零件1",2,9.945],["操作员B","零件1",3,9.951],["操作员B","零件2",1,9.975],["操作员B","零件2",2,9.981],["操作员B","零件2",3,9.987],["操作员B","零件3",1,10.011],["操作员B","零件3",2,10.017],["操作员B","零件3",3,10.008],["操作员B","零件4",1,10.047],["操作员B","零件4",2,10.038],["操作员B","零件4",3,10.044],["操作员B","零件5",1,9.968],["操作员B","零件5",2,9.974],["操作员B","零件5",3,9.965],["操作员B","零件6",1,10.064],["操作员B","零件6",2,10.055],["操作员B","零件6",3,10.061],["操作员B","零件7",1,9.995],["操作员B","零件7",2,10.001],["操作员B","零件7",3,10.007],["操作员B","零件8",1,10.031],["操作员B","零件8",2,10.037],["操作员B","零件8",3,10.028],["操作员B","零件9",1,9.967],["操作员B","零件9",2,9.958],["操作员B","零件9",3,9.964],["操作员B","零件10",1,10.048],["操作员B","零件10",2,10.054],["操作员B","零件10",3,10.045],["操作员C","零件1",1,9.952],["操作员C","零件1",2,9.958],["操作员C","零件1",3,9.949],["操作员C","零件2",1,9.988],["操作员C","零件2",2,9.979],["操作员C","零件2",3,9.985],["操作员C","零件3",1,10.009],["操作员C","零件3",2,10.015],["操作员C","零件3",3,10.021],["操作员C","零件4",1,10.045],["操作员C","零件4",2,10.051],["操作员C","零件4",3,10.042],["操作员C","零件5",1,9.981],["操作员C","零件5",2,9.972],["操作员C","零件5",3,9.978],["操作员C","零件6",1,10.062],["操作员C","零件6",2,10.068],["操作员C","零件6",3,10.059],["操作员C","零件7",1,10.008],["操作员C","零件7",2,9.999],["操作员C","零件7",3,10.005],["操作员C","零件8",1,10.029],["操作员C","零件8",2,10.035],["操作员C","零件8",3,10.041],["操作员C","零件9",1,9.965],["操作员C","零件9",2,9.971],["操作员C","零件9",3,9.962],["操作员C","零件10",1,10.061],["操作员C","零件10",2,10.052],["操作员C","零件10",3,10.058]],"params":{"USL":10.1,"LSL":9.9}},"grrNested":{"rows":[["操作员A","零件1",1,9.933],["操作员A","零件1",2,9.939],["操作员A","零件2",1,9.944],["操作员A","零件2",2,9.956],["操作员A","零件3",1,9.957],["操作员A","零件3",2,9.965],["操作员A","零件4",1,9.966],["操作员A","零件4",2,9.98],["操作员A","零件5",1,9.977],["操作员A","零件5",2,9.987],["操作员A","零件6",1,9.989],["操作员A","零件6",2,9.995],["操作员A","零件7",1,9.995],["操作员A","零件7",2,10.007],["操作员A","零件8",1,10.008],["操作员A","零件8",2,10.016],["操作员A","零件9",1,10.018],["操作员A","零件9",2,10.032],["操作员A","零件10",1,10.033],["操作员A","零件10",2,10.043],["操作员B","零件11",1,9.992],["操作员B","零件11",2,10.002],["操作员B","零件12",1,10.003],["操作员B","零件12",2,10.009],["操作员B","零件13",1,10.01],["操作员B","零件13",2,10.022],["操作员B","零件14",1,10.021],["操作员B","零件14",2,10.029],["操作员B","零件15",1,10.029],["操作员B","零件15",2,10.043],["操作员B","零件16",1,10.044],["操作员B","零件16",2,10.054],["操作员B","零件17",1,10.059],["操作员B","零件17",2,10.065],["操作员B","零件18",1,9.954],["操作员B","零件18",2,9.966],["操作员B","零件19",1,9.97],["操作员B","零件19",2,9.978],["操作员B","零件20",1,9.978],["操作员B","零件20",2,9.992],["操作员C","零件21",1,10.006],["操作员C","零件21",2,10.02],["操作员C","零件22",1,10.019],["操作员C","零件22",2,10.029],["操作员C","零件23",1,10.034],["操作员C","零件23",2,10.04],["操作员C","零件24",1,10.044],["操作员C","零件24",2,10.056],["操作员C","零件25",1,9.944],["操作员C","零件25",2,9.952],["操作员C","零件26",1,9.955],["操作员C","零件26",2,9.969],["操作员C","零件27",1,9.968],["操作员C","零件27",2,9.978],["操作员C","零件28",1,9.982],["操作员C","零件28",2,9.988],["操作员C","零件29",1,9.988],["操作员C","零件29",2,10.0],["操作员C","零件30",1,10.0],["操作员C","零件30",2,10.008]],"params":{"USL":10.1,"LSL":9.9}},"bias":{"values":[10.012,10.018,10.009,10.021,10.015,10.008,10.019,10.014,10.011,10.017,10.013,10.016,10.01,10.02,10.014],"params":{"参考值":10.0,"USL":10.1,"LSL":9.9}},"linear":{"rows":[[5,5.022,null],[5,5.03,null],[5,5.038,null],[5,5.026,null],[7.5,7.519,null],[7.5,7.507,null],[7.5,7.515,null],[7.5,7.523,null],[10,9.996,null],[10,10.004,null],[10,9.992,null],[10,10,null],[12.5,12.493,null],[12.5,12.481,null],[12.5,12.489,null],[12.5,12.477,null],[15,14.97,null],[15,14.978,null],[15,14.966,null],[15,14.974,null]],"params":{"USL":10.1,"LSL":9.9}},"stability":{"rows":[["子组1",9.98],["子组1",9.998],["子组1",9.986],["子组1",10.004],["子组1",9.992],["子组2",10.004],["子组2",9.992],["子组2",10.01],["子组2",9.998],["子组2",10.016],["子组3",10.008],["子组3",9.996],["子组3",9.984],["子组3",10.002],["子组3",9.99],["子组4",10.002],["子组4",10.02],["子组4",10.008],["子组4",9.996],["子组4",10.014],["子组5",10.006],["子组5",9.994],["子组5",10.012],["子组5",10],["子组5",9.988],["子组6",9.98],["子组6",9.998],["子组6",9.986],["子组6",10.004],["子组6",9.992],["子组7",10.004],["子组7",9.992],["子组7",10.01],["子组7",9.998],["子组7",10.016],["子组8",10.008],["子组8",9.996],["子组8",9.984],["子组8",10.002],["子组8",9.99],["子组9",10.002],["子组9",10.02],["子组9",10.008],["子组9",9.996],["子组9",10.014],["子组10",10.006],["子组10",9.994],["子组10",10.012],["子组10",10],["子组10",9.988],["子组11",9.98],["子组11",9.998],["子组11",9.986],["子组11",10.004],["子组11",9.992],["子组12",10.004],["子组12",9.992],["子组12",10.01],["子组12",9.998],["子组12",10.016],["子组13",10.008],["子组13",9.996],["子组13",9.984],["子组13",10.002],["子组13",9.99],["子组14",10.002],["子组14",10.02],["子组14",10.008],["子组14",9.996],["子组14",10.014],["子组15",10.051],["子组15",10.039],["子组15",10.057],["子组15",10.045],["子组15",10.033],["子组16",9.98],["子组16",9.998],["子组16",9.986],["子组16",10.004],["子组16",9.992],["子组17",10.004],["子组17",9.992],["子组17",10.01],["子组17",9.998],["子组17",10.016],["子组18",10.008],["子组18",9.996],["子组18",9.984],["子组18",10.002],["子组18",9.99],["子组19",10.002],["子组19",10.02],["子组19",10.008],["子组19",9.996],["子组19",10.014],["子组20",10.006],["子组20",9.994],["子组20",10.012],["子组20",10],["子组20",9.988]],"params":{}},"attribute":{"rows":[["检验员A","零件1","不合格","合格"],["检验员A","零件1","合格","合格"],["检验员A","零件2","合格","合格"],["检验员A","零件2","合格","合格"],["检验员A","零件3","不合格","不合格"],["检验员A","零件3","不合格","不合格"],["检验员A","零件4","合格","合格"],["检验员A","零件4","合格","合格"],["检验员A","零件5","合格","合格"],["检验员A","零件5","合格","合格"],["检验员A","零件6","合格","合格"],["检验员A","零件6","合格","合格"],["检验员A","零件7","不合格","不合格"],["检验员A","零件7","不合格","不合格"],["检验员A","零件8","合格","合格"],["检验员A","零件8","合格","合格"],["检验员A","零件9","合格","合格"],["检验员A","零件9","合格","合格"],["检验员A","零件10","不合格","不合格"],["检验员A","零件10","不合格","不合格"],["检验员A","零件11","合格","合格"],["检验员A","零件11","合格","合格"],["检验员A","零件12","合格","合格"],["检验员A","零件12","合格","合格"],["检验员A","零件13","合格","合格"],["检验员A","零件13","合格","合格"],["检验员A","零件14","不合格","不合格"],["检验员A","零件14","合格","不合格"],["检验员A","零件15","合格","合格"],["检验员A","零件15","合格","合格"],["检验员A","零件16","合格","合格"],["检验员A","零件16","合格","合格"],["检验员A","零件17","不合格","不合格"],["检验员A","零件17","不合格","不合格"],["检验员A","零件18","合格","合格"],["检验员A","零件18","合格","合格"],["检验员A","零件19","合格","合格"],["检验员A","零件19","合格","合格"],["检验员A","零件20","合格","合格"],["检验员A","零件20","合格","合格"],["检验员B","零件1","合格","合格"],["检验员B","零件1","合格","合格"],["检验员B","零件2","合格","合格"],["检验员B","零件2","合格","合格"],["检验员B","零件3","不合格","不合格"],["检验员B","零件3","不合格","不合格"],["检验员B","零件4","合格","合格"],["检验员B","零件4","合格","合格"],["检验员B","零件5","合格","合格"],["检验员B","零件5","合格","合格"],["检验员B","零件6","合格","合格"],["检验员B","零件6","合格","合格"],["检验员B","零件7","合格","不合格"],["检验员B","零件7","不合格","不合格"],["检验员B","零件8","合格","合格"],["检验员B","零件8","合格","合格"],["检验员B","零件9","合格","合格"],["检验员B","零件9","合格","合格"],["检验员B","零件10","不合格","不合格"],["检验员B","零件10","不合格","不合格"],["检验员B","零件11","合格","合格"],["检验员B","零件11","合格","合格"],["检验员B","零件12","合格","合格"],["检验员B","零件12","合格","合格"],["检验员B","零件13","合格","合格"],["检验员B","零件13","合格","合格"],["检验员B","零件14","不合格","不合格"],["检验员B","零件14","不合格","不合格"],["检验员B","零件15","合格","合格"],["检验员B","零件15","合格","合格"],["检验员B","零件16","合格","合格"],["检验员B","零件16","合格","合格"],["检验员B","零件17","不合格","不合格"],["检验员B","零件17","不合格","不合格"],["检验员B","零件18","合格","合格"],["检验员B","零件18","合格","合格"],["检验员B","零件19","合格","合格"],["检验员B","零件19","合格","合格"],["检验员B","零件20","合格","合格"],["检验员B","零件20","不合格","合格"],["检验员C","零件1","合格","合格"],["检验员C","零件1","合格","合格"],["检验员C","零件2","合格","合格"],["检验员C","零件2","合格","合格"],["检验员C","零件3","不合格","不合格"],["检验员C","零件3","合格","不合格"],["检验员C","零件4","合格","合格"],["检验员C","零件4","合格","合格"],["检验员C","零件5","合格","合格"],["检验员C","零件5","合格","合格"],["检验员C","零件6","合格","合格"],["检验员C","零件6","合格","合格"],["检验员C","零件7","不合格","不合格"],["检验员C","零件7","不合格","不合格"],["检验员C","零件8","合格","合格"],["检验员C","零件8","合格","合格"],["检验员C","零件9","合格","合格"],["检验员C","零件9","合格","合格"],["检验员C","零件10","不合格","不合格"],["检验员C","零件10","不合格","不合格"],["检验员C","零件11","合格","合格"],["检验员C","零件11","合格","合格"],["检验员C","零件12","合格","合格"],["检验员C","零件12","合格","合格"],["检验员C","零件13","不合格","合格"],["检验员C","零件13","合格","合格"],["检验员C","零件14","不合格","不合格"],["检验员C","零件14","不合格","不合格"],["检验员C","零件15","合格","合格"],["检验员C","零件15","合格","合格"],["检验员C","零件16","合格","合格"],["检验员C","零件16","合格","合格"],["检验员C","零件17","不合格","不合格"],["检验员C","零件17","不合格","不合格"],["检验员C","零件18","合格","合格"],["检验员C","零件18","合格","合格"],["检验员C","零件19","合格","合格"],["检验员C","零件19","合格","合格"],["检验员C","零件20","合格","合格"],["检验员C","零件20","合格","合格"]],"params":{}}};
+var lastData=null,lastWarnings=[],lastSource="",chartDraws=[];
+function $(id){return document.getElementById(id);}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function fmt(x,d){if(x==null||isNaN(x))return"—";if(!isFinite(x))return"∞";
+  if(d!=null)return x.toFixed(d);
+  var ax=Math.abs(x);if(ax!==0&&(ax<0.001||ax>=100000))return x.toExponential(3);
+  return String(Number(x.toPrecision(5)));}
+function pct(x){return x==null?"—":x.toFixed(1)+"%";}
+function chip(v){return '<span class="chip '+v.level+'">'+esc(v.label)+"</span>";}
+function cssVar(name){return getComputedStyle(document.documentElement).getPropertyValue(name).trim();}
+
+function setupCanvas(cv,height){
+  var w=cv.parentElement.clientWidth||600,dpr=window.devicePixelRatio||1;
+  cv.width=w*dpr;cv.height=height*dpr;cv.style.height=height+"px";
+  var ctx=cv.getContext("2d");ctx.scale(dpr,dpr);
+  ctx.font='12px "PingFang SC","Microsoft YaHei",sans-serif';
+  return{ctx:ctx,w:w,h:height};
+}
+function barChart(cv,items,unit,thresholds){
+  var s=setupCanvas(cv,Math.max(120,items.length*38+36)),ctx=s.ctx;
+  var maxV=Math.max.apply(null,items.map(function(i){return i.value;}).concat(thresholds||[]))*1.18||1;
+  var labelW=86,plotW=s.w-labelW-64;
+  (thresholds||[]).forEach(function(t){var x=labelW+plotW*t/maxV;
+    ctx.strokeStyle=cssVar("--bad");ctx.setLineDash([4,4]);ctx.beginPath();
+    ctx.moveTo(x,6);ctx.lineTo(x,s.h-22);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle=cssVar("--bad");ctx.textAlign="center";ctx.fillText(t+unit,x,s.h-8);});
+  items.forEach(function(it,i){var y=14+i*38,bw=Math.max(2,plotW*it.value/maxV);
+    ctx.fillStyle=cssVar("--muted");ctx.textAlign="right";ctx.fillText(it.label,labelW-8,y+15);
+    ctx.fillStyle=it.color||cssVar("--primary");
+    ctx.beginPath();ctx.roundRect(labelW,y,bw,20,6);ctx.fill();
+    ctx.fillStyle=cssVar("--ink");ctx.textAlign="left";
+    ctx.fillText(it.value.toFixed(1)+unit,labelW+bw+8,y+15);});
+}
+function axes(ctx,pad,w,h,xMin,xMax,yMin,yMax,xLabel,yLabel){
+  ctx.strokeStyle=cssVar("--line");ctx.fillStyle=cssVar("--muted");ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(pad.l,pad.t);ctx.lineTo(pad.l,h-pad.b);ctx.lineTo(w-pad.r,h-pad.b);ctx.stroke();
+  ctx.textAlign="center";
+  for(var i=0;i<=4;i++){var xv=xMin+(xMax-xMin)*i/4,x=pad.l+(w-pad.l-pad.r)*i/4;
+    ctx.fillText(fmt(xv),x,h-pad.b+16);
+    var yv=yMin+(yMax-yMin)*i/4,y=h-pad.b-(h-pad.t-pad.b)*i/4;
+    ctx.textAlign="right";ctx.fillText(fmt(yv),pad.l-6,y+4);ctx.textAlign="center";}
+  if(xLabel)ctx.fillText(xLabel,(pad.l+w-pad.r)/2,h-2);
+  if(yLabel){ctx.save();ctx.translate(13,(pad.t+h-pad.b)/2);ctx.rotate(-Math.PI/2);
+    ctx.fillText(yLabel,0,0);ctx.restore();}
+  return{x:function(v){return pad.l+(w-pad.l-pad.r)*(v-xMin)/(xMax-xMin);},
+         y:function(v){return h-pad.b-(h-pad.t-pad.b)*(v-yMin)/(yMax-yMin);}};
+}
+function stripChart(cv,res){
+  var s=setupCanvas(cv,190),ctx=s.ctx,vals=res.values;
+  var lo=Math.min.apply(null,vals.concat([res.ref])),hi=Math.max.apply(null,vals.concat([res.ref]));
+  var span=(hi-lo)||1;lo-=span*0.15;hi+=span*0.15;
+  var ax=axes(ctx,{l:56,r:16,t:14,b:34},s.w,s.h,lo,hi,0,1,"测量值","");
+  ctx.strokeStyle=cssVar("--bad");ctx.setLineDash([5,4]);ctx.beginPath();
+  ctx.moveTo(ax.x(res.ref),14);ctx.lineTo(ax.x(res.ref),s.h-34);ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle=cssVar("--bad");ctx.textAlign="center";ctx.fillText("参考值",ax.x(res.ref),12);
+  ctx.strokeStyle=cssVar("--primary");ctx.beginPath();
+  ctx.moveTo(ax.x(res.mean),14);ctx.lineTo(ax.x(res.mean),s.h-34);ctx.stroke();
+  ctx.fillStyle=cssVar("--primary");ctx.fillText("平均值",ax.x(res.mean),s.h-20);
+  vals.forEach(function(v,i){var y=34+(s.h-84)*((i*37)%10)/9;
+    ctx.fillStyle=cssVar("--accent");ctx.beginPath();ctx.arc(ax.x(v),y,4,0,7);ctx.fill();});
+}
+function scatterChart(cv,res){
+  var s=setupCanvas(cv,280),ctx=s.ctx;
+  var xLo=Math.min.apply(null,res.xs),xHi=Math.max.apply(null,res.xs);
+  var yLo=Math.min.apply(null,res.ys.concat([0])),yHi=Math.max.apply(null,res.ys.concat([0]));
+  var xSpan=(xHi-xLo)||1,ySpan=(yHi-yLo)||1;
+  xLo-=xSpan*0.08;xHi+=xSpan*0.08;yLo-=ySpan*0.15;yHi+=ySpan*0.15;
+  var ax=axes(ctx,{l:60,r:16,t:14,b:38},s.w,s.h,xLo,xHi,yLo,yHi,"参考值","偏倚（测量值 − 参考值）");
+  ctx.strokeStyle=cssVar("--muted");ctx.setLineDash([4,4]);ctx.beginPath();
+  ctx.moveTo(ax.x(xLo),ax.y(0));ctx.lineTo(ax.x(xHi),ax.y(0));ctx.stroke();ctx.setLineDash([]);
+  ctx.strokeStyle=cssVar("--primary");ctx.lineWidth=2;ctx.beginPath();
+  ctx.moveTo(ax.x(xLo),ax.y(res.intercept+res.slope*xLo));
+  ctx.lineTo(ax.x(xHi),ax.y(res.intercept+res.slope*xHi));ctx.stroke();ctx.lineWidth=1;
+  res.xs.forEach(function(x,i){ctx.fillStyle=cssVar("--accent");
+    ctx.beginPath();ctx.arc(ax.x(x),ax.y(res.ys[i]),4,0,7);ctx.fill();});
+}
+function controlChart(cv,subs,key,cl,ucl,lcl,oocKey,title){
+  var s=setupCanvas(cv,230),ctx=s.ctx;
+  var vals=subs.map(function(x){return x[key];});
+  var lo=Math.min.apply(null,vals.concat([lcl])),hi=Math.max.apply(null,vals.concat([ucl]));
+  var span=(hi-lo)||1;lo-=span*0.12;hi+=span*0.12;
+  var ax=axes(ctx,{l:60,r:52,t:22,b:34},s.w,s.h,1,Math.max(2,subs.length),lo,hi,"子组（时间顺序）",title);
+  [[ucl,"UCL","--bad"],[cl,"CL","--primary"],[lcl,"LCL","--bad"]].forEach(function(L){
+    ctx.strokeStyle=cssVar(L[2]);ctx.setLineDash(L[0]===cl?[]:[5,4]);ctx.beginPath();
+    ctx.moveTo(ax.x(1),ax.y(L[0]));ctx.lineTo(ax.x(Math.max(2,subs.length)),ax.y(L[0]));ctx.stroke();
+    ctx.setLineDash([]);ctx.fillStyle=cssVar(L[2]);ctx.textAlign="left";
+    ctx.fillText(L[1]+" "+fmt(L[0]),ax.x(Math.max(2,subs.length))+4,ax.y(L[0])+4);});
+  ctx.strokeStyle=cssVar("--muted");ctx.beginPath();
+  subs.forEach(function(sub,i){var x=ax.x(i+1),y=ax.y(sub[key]);
+    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});ctx.stroke();
+  subs.forEach(function(sub,i){ctx.fillStyle=sub[oocKey]?cssVar("--bad"):cssVar("--primary");
+    ctx.beginPath();ctx.arc(ax.x(i+1),ax.y(sub[key]),sub[oocKey]?5.5:4,0,7);ctx.fill();});
+}
+function kpi(k,v){return '<div class="kpi"><div class="k">'+esc(k)+'</div><div class="v">'+esc(v)+"</div></div>";}
+function secHead(title,desc,verdict){
+  return '<div class="sec-head"><div><h2>'+esc(title)+'</h2><div class="desc">'+esc(desc)+"</div></div>"+chip(verdict)+"</div>";
+}
+function verdictLine(level,html){return '<div class="verdict-line '+level+'">'+html+"</div>";}
+function grrTable(res,showContrib,labels){
+  labels=labels||{};
+  function row(name,sigma,pctStudy,contrib){
+    return "<tr><td>"+name+"</td><td>"+fmt(sigma)+"</td><td>"+fmt(6*sigma)+"</td><td>"+pct(pctStudy)+"</td>"+
+      (showContrib?"<td>"+pct(contrib)+"</td>":"")+
+      "<td>"+(res.tol? pct(6*sigma/res.tol*100):"—")+"</td></tr>";}
+  return '<div class="table-scroll"><table><tr><th>变差来源</th><th>σ（标准差）</th><th>研究变差（6σ）</th><th>%研究变差</th>'+
+    (showContrib?"<th>%贡献（方差）</th>":"")+"<th>%公差（6σ）</th></tr>"+
+    row(labels.ev||"EV 重复性",res.EV,res.pctEV,res.contribEV)+
+    row(labels.av||"AV 再现性",res.AV,res.pctAV,res.contribAV)+
+    row("<strong>GRR 合计</strong>",res.GRR,res.pctGRR,res.contribGRR)+
+    row(labels.pv||"PV 零件变差",res.PV,res.pctPV,res.contribPV)+
+    row("TV 总变差",res.TV,100,100)+"</table></div>";
+}
+function grrAdvice(res){
+  var parts=[];
+  if(res.pctGRR>30)parts.push("测量系统变差占总变差比例过高，需要改进后重新研究。");
+  else if(res.pctGRR>10)parts.push("处于有条件接受区：结合被测特性的重要性、量具成本与过程能力判断是否可用，并考虑改进。");
+  else parts.push("测量系统变差占比低，可用于过程控制与分析。");
+  if(res.EV>res.AV)parts.push("重复性（EV）大于再现性（AV），主要问题在量具本身：检查量具维护、夹具定位、测量方法一致性。");
+  else if(res.AV>0)parts.push("再现性（AV）不小于重复性（EV），操作员之间差异明显：加强培训、统一操作手法与读数标准。");
+  if(res.ndc<5)parts.push("ndc="+fmt(res.ndc)+"，小于 5，分辨过程变差的能力不足。");
+  if(res.pctTol!=null&&res.pctTol>30)parts.push("%公差超过 30%，用该量具判定产品是否合格的风险较高。");
+  return parts.join("");
+}
+function sectionGRR(data){
+  var p=data.params||{};
+  var avg=analyzeGRRAvgRange(data.rows,p.USL,p.LSL);
+  if(avg.error)return{html:'<section class="card">'+secHead("GR&R 量具重复性与再现性","",{level:"bad",label:"数据不足"})+
+    verdictLine("bad",esc(avg.error))+"</section>",summary:null};
+  var anova=analyzeGRRANOVA(data.rows,p.USL,p.LSL);
+  var html='<section class="card">'+secHead("GR&R 量具重复性与再现性",
+    avg.ops+" 位操作员 × "+avg.parts+" 个零件 × 每件测 "+avg.trials+" 次"+(avg.tol?"，公差 "+fmt(avg.tol):"，未填公差"),avg.verdict);
+  html+='<div class="kpis">'+kpi("%GRR（均值-极差法）",pct(avg.pctGRR))+
+    kpi("%公差",avg.pctTol==null?"—":pct(avg.pctTol))+kpi("ndc 可区分类别数",fmt(avg.ndc))+
+    kpi("GRR σ",fmt(avg.GRR))+"</div>";
+  html+="<h3>均值-极差法</h3>"+grrTable(avg,false);
+  html+='<p class="note">R̄='+fmt(avg.rBar)+"，操作员均值极差 Xdiff="+fmt(avg.xDiff)+
+    "，零件均值极差 Rp="+fmt(avg.Rp)+"；K1/K2/K3 取 AIAG 第四版系数表。判定按 %GRR（研究变差）与 %公差中较差者：≤10% 且 ndc≥5 合格，10%–30% 有条件接受，&gt;30% 不合格。</p>";
+  html+='<canvas class="chart" id="chart-grr" aria-label="GRR 变差构成图"></canvas>';
+  chartDraws.push(function(){var cv=$("chart-grr");if(!cv)return;
+    barChart(cv,[{label:"EV 重复性",value:avg.pctEV},{label:"AV 再现性",value:avg.pctAV},
+      {label:"GRR 合计",value:avg.pctGRR,color:cssVar("--accent")},{label:"PV 零件",value:avg.pctPV}],"%",[10,30]);});
+  html+=verdictLine(avg.verdict.level,"<strong>结论："+esc(avg.verdict.label)+"。</strong>"+esc(grrAdvice(avg)));
+  html+="<h3>ANOVA 法（双因子含交互）</h3>";
+  if(anova.error){html+='<p class="note">'+esc(anova.error)+"</p>";}
+  else{
+    html+='<div class="kpis">'+kpi("%GRR（ANOVA）",pct(anova.pctGRR))+
+      kpi("%贡献 GRR",pct(anova.contribGRR))+kpi("ndc",fmt(anova.ndc))+
+      kpi("交互作用 p",fmt(anova.pAB,3))+"</div>";
+    html+=grrTable(anova,true);
+    var fp=function(f,pv){return "<td>"+fmt(f,3)+"</td><td>"+(pv<0.001?"&lt;0.001":fmt(pv,3))+"</td>";};
+    html+='<p class="note">含交互 ANOVA 表（零件/操作员的 F 以交互均方为分母，与 Minitab 一致）：</p>';
+    html+='<div class="table-scroll"><table><tr><th>来源</th><th>自由度</th><th>平方和 SS</th><th>均方 MS</th><th>F</th><th>P</th></tr>'+
+      "<tr><td>零件</td><td>"+anova.df.B+"</td><td>"+fmt(anova.ss.B)+"</td><td>"+fmt(anova.ms.B)+"</td>"+fp(anova.fWith.B,anova.pWith.B)+"</tr>"+
+      "<tr><td>操作员</td><td>"+anova.df.A+"</td><td>"+fmt(anova.ss.A)+"</td><td>"+fmt(anova.ms.A)+"</td>"+fp(anova.fWith.A,anova.pWith.A)+"</tr>"+
+      "<tr><td>零件×操作员（交互）</td><td>"+anova.df.AB+"</td><td>"+fmt(anova.ss.AB)+"</td><td>"+fmt(anova.ms.AB)+"</td>"+fp(anova.fWith.AB,anova.pWith.AB)+"</tr>"+
+      "<tr><td>重复性（误差）</td><td>"+anova.df.E+"</td><td>"+fmt(anova.ss.E)+"</td><td>"+fmt(anova.ms.E)+"</td><td>—</td><td>—</td></tr></table></div>";
+    html+='<p class="note">Alpha to remove interaction term = '+anova.alphaRemove+
+      "（现行 Minitab 默认；AIAG 手册及旧版 Minitab 为 0.25，p 介于两者之间时结论会不同）。</p>";
+    if(anova.pooled&&anova.fWithout){
+      html+='<p class="note">交互不显著，去掉交互后的 ANOVA 表（方差分量按此表估计）：</p>';
+      html+='<div class="table-scroll"><table><tr><th>来源</th><th>自由度</th><th>平方和 SS</th><th>均方 MS</th><th>F</th><th>P</th></tr>'+
+        "<tr><td>零件</td><td>"+anova.df.B+"</td><td>"+fmt(anova.ss.B)+"</td><td>"+fmt(anova.ms.B)+"</td>"+fp(anova.fWithout.B,anova.pWithout.B)+"</tr>"+
+        "<tr><td>操作员</td><td>"+anova.df.A+"</td><td>"+fmt(anova.ss.A)+"</td><td>"+fmt(anova.ms.A)+"</td>"+fp(anova.fWithout.A,anova.pWithout.A)+"</tr>"+
+        "<tr><td>重复性（误差，含交互）</td><td>"+(anova.df.AB+anova.df.E)+"</td><td>"+fmt(anova.ss.AB+anova.ss.E)+"</td><td>"+fmt(anova.ms.Ep)+"</td><td>—</td><td>—</td></tr></table></div>";
+    }
+    html+='<p class="note">'+(anova.pooled?
+      "交互作用在 α="+anova.alphaRemove+" 下不显著（p="+fmt(anova.pAB,3)+"），将交互项并入误差后重新估计方差分量（与 Minitab 默认行为一致）。":
+      "交互作用显著（p="+fmt(anova.pAB,3)+" ≤"+anova.alphaRemove+"），保留交互项，再现性 AV 含操作员与交互两部分。")+
+      " ANOVA 法利用全部数据，通常比均值-极差法更精确。</p>";
+    html+=verdictLine(anova.verdict.level,"<strong>ANOVA 结论："+esc(anova.verdict.label)+
+      "（%GRR="+pct(anova.pctGRR)+"，ndc="+fmt(anova.ndc)+"）。</strong>");
+  }
+  html+="</section>";
+  return{html:html,summary:{name:"GR&R",value:pct(avg.pctGRR),sub:"ndc="+fmt(avg.ndc)+" · 均值-极差法",verdict:avg.verdict}};
+}
+function sectionGRRNested(data){
+  var p=data.params||{};
+  var res=analyzeGRRNested(data.rows,p.USL,p.LSL);
+  if(res.error)return{html:'<section class="card">'+secHead("GR&R 嵌套型（破坏性测量）","",{level:"bad",label:"数据有误"})+
+    verdictLine("bad",esc(res.error))+"</section>",summary:null};
+  var html='<section class="card">'+secHead("GR&R 嵌套型（破坏性测量）",
+    res.ops+" 位操作员 × 每人 "+res.partsPerOp+" 个不同零件（共 "+res.parts+" 个）× 每件测 "+res.trials+" 次"+
+    (res.tol?"，公差 "+fmt(res.tol):"，未填公差"),res.verdict);
+  html+='<div class="kpis">'+kpi("%GRR（嵌套 ANOVA）",pct(res.pctGRR))+
+    kpi("%公差",res.pctTol==null?"—":pct(res.pctTol))+kpi("ndc 可区分类别数",fmt(res.ndc))+
+    kpi("GRR σ",fmt(res.GRR))+"</div>";
+  html+=grrTable(res,true,{av:"AV 再现性（操作员）",pv:"PV 零件间变差（零件(操作员)）"});
+  html+='<canvas class="chart" id="chart-grr-nested" aria-label="嵌套型 GRR 变差构成图"></canvas>';
+  chartDraws.push(function(){var cv=$("chart-grr-nested");if(!cv)return;
+    barChart(cv,[{label:"EV 重复性",value:res.pctEV},{label:"AV 再现性（操作员）",value:res.pctAV},
+      {label:"GRR 合计",value:res.pctGRR,color:cssVar("--accent")},{label:"PV 零件间",value:res.pctPV}],"%",[10,30]);});
+  var fp=function(f,pv){return "<td>"+fmt(f,3)+"</td><td>"+(pv<0.001?"&lt;0.001":fmt(pv,3))+"</td>";};
+  html+='<p class="note">嵌套 ANOVA 表（零件嵌套于操作员；操作员的 F 以 MS零件(操作员) 为分母，零件(操作员) 的 F 以 MS重复性 为分母，与 Minitab 嵌套口径一致）：</p>';
+  html+='<div class="table-scroll"><table><tr><th>来源</th><th>自由度</th><th>平方和 SS</th><th>均方 MS</th><th>F</th><th>P</th></tr>'+
+    "<tr><td>操作员</td><td>"+res.df.A+"</td><td>"+fmt(res.ss.A)+"</td><td>"+fmt(res.ms.A)+"</td>"+fp(res.f.A,res.p.A)+"</tr>"+
+    "<tr><td>零件（操作员）</td><td>"+res.df.P+"</td><td>"+fmt(res.ss.P)+"</td><td>"+fmt(res.ms.P)+"</td>"+fp(res.f.P,res.p.P)+"</tr>"+
+    "<tr><td>重复性（误差）</td><td>"+res.df.E+"</td><td>"+fmt(res.ss.E)+"</td><td>"+fmt(res.ms.E)+"</td><td>—</td><td>—</td></tr>"+
+    "<tr><td>总计</td><td>"+res.df.T+"</td><td>"+fmt(res.ss.T)+"</td><td>—</td><td>—</td><td>—</td></tr></table></div>";
+  html+='<p class="note">方差分量：重复性='+fmt(res.varE)+"，操作员（再现性）="+fmt(res.varOp)+
+    "，零件(操作员)（零件间）="+fmt(res.varPart)+"。GRR=重复性+操作员；零件(操作员) 分量归入零件间变差（Minitab 嵌套口径）。"+
+    (res.opTruncated?"操作员方差分量估计为负，已截断为 0（Minitab 同样处理），即未检出操作员间差异。":"")+
+    (res.partTruncated?"零件(操作员) 方差分量估计为负，已截断为 0。":"")+"</p>";
+  html+=verdictLine(res.verdict.level,"<strong>结论："+esc(res.verdict.label)+"。</strong>"+esc(grrAdvice(res)));
+  html+='<p class="note">嵌套设计局限（Minitab 同样提示）：每位操作员测的是不同零件，操作员分量可能混入各人所测零件批次本身的差异，'+
+    '零件应从同一过程随机抽取并随机分配给操作员，否则再现性会被高估或低估；同一零件的多次测量若来自同批不同试样，'+
+    '重复性中还包含试样间变差，与量具本身的重复性不可分离（需假设同批试样足够一致）。判定按 %GRR（研究变差）与 %公差中较差者：≤10% 且 ndc≥5 合格，10%–30% 有条件接受，&gt;30% 不合格。</p></section>';
+  return{html:html,summary:{name:"GR&R 嵌套",value:pct(res.pctGRR),
+    sub:"ndc="+fmt(res.ndc)+" · 嵌套 ANOVA",verdict:res.verdict}};
+}
+function sectionBias(data){
+  var p=data.params||{};
+  var res=analyzeBias(data.values,p["参考值"],p.USL,p.LSL);
+  if(res.error)return{html:'<section class="card">'+secHead("偏倚","",{level:"bad",label:"数据不足"})+
+    verdictLine("bad",esc(res.error))+"</section>",summary:null};
+  var html='<section class="card">'+secHead("偏倚","标准件参考值 "+fmt(res.ref)+"，重复测量 "+res.n+" 次",res.verdict);
+  html+='<div class="kpis">'+kpi("平均偏倚",(res.bias>=0?"+":"")+fmt(res.bias))+
+    kpi("测量平均值",fmt(res.mean))+kpi("标准差",fmt(res.sd))+
+    kpi("%偏倚（占公差）",res.pctTol==null?"—":pct(res.pctTol))+"</div>";
+  html+='<div class="table-scroll"><table><tr><th>指标</th><th>值</th></tr>'+
+    "<tr><td>t 统计量（df="+(res.n-1)+"）</td><td>"+fmt(res.t,2)+"</td></tr>"+
+    "<tr><td>p 值（双侧，t 分布）</td><td>"+(res.p<0.001?"&lt;0.001":fmt(res.p,3))+"</td></tr>"+
+    "<tr><td>偏倚是否显著（α=0.05）</td><td>"+(res.p<0.05?"显著不为零":"不显著")+"</td></tr></table></div>";
+  html+='<canvas class="chart" id="chart-bias" aria-label="偏倚测量值分布图"></canvas>';
+  chartDraws.push(function(){var cv=$("chart-bias");if(cv)stripChart(cv,res);});
+  var text=res.p>=0.05?"平均偏倚与零无显著差异，量具校准状态可接受。":
+    "偏倚显著不为零（平均"+(res.bias>0?"偏高":"偏低")+" "+fmt(Math.abs(res.bias))+"）"+
+    (res.pctTol!=null?"，占公差 "+pct(res.pctTol):"")+
+    "。建议重新校准或做偏倚补偿，并检查标准件与测量环境。判定口径：p≥0.05 合格；显著且 %偏倚（占公差）≤10% 有条件接受；显著且 &gt;10% 不合格。";
+  html+=verdictLine(res.verdict.level,"<strong>结论："+esc(res.verdict.label)+"。</strong>"+text);
+  html+='<p class="note">%偏倚以公差为分母（未填 USL/LSL 时不显示）；AIAG 手册原定义以过程变差为分母，口径不同，请注意。t 分布 p 值由不完全 Beta 函数计算。此处为样本标准差法（Minitab 的可选方法，其默认是样本极差法 d2*，p 值会略有不同）；Minitab 的 %Bias 以过程变差为分母，本报告以公差为分母。</p></section>';
+  return{html:html,summary:{name:"偏倚",value:(res.bias>=0?"+":"")+fmt(res.bias),
+    sub:res.p<0.05?"显著（p<0.05）":"不显著",verdict:res.verdict}};
+}
+function sectionLinear(data){
+  var res=analyzeLinear(data.rows);
+  if(res.error)return{html:'<section class="card">'+secHead("线性","",{level:"bad",label:"数据不足"})+
+    verdictLine("bad",esc(res.error))+"</section>",summary:null};
+  var html='<section class="card">'+secHead("线性",res.byRef.length+" 个参考值，共 "+res.rows.length+" 次测量",res.verdict);
+  html+='<div class="kpis">'+kpi("%线性",pct(res.pctLinearity))+kpi("斜率",fmt(res.slope))+
+    kpi("截距",fmt(res.intercept))+kpi("R²",fmt(res.r2,3))+"</div>";
+  html+='<p>回归方程：偏倚 = '+fmt(res.intercept)+" "+(res.slope>=0?"+":"−")+" "+fmt(Math.abs(res.slope))+
+    " × 参考值；斜率 t="+fmt(res.t,2)+"，p="+(res.p<0.001?"&lt;0.001":fmt(res.p,3))+
+    "（"+(res.p<0.05?"斜率显著不为零":"斜率不显著")+"）；截距 t="+fmt(res.tIntercept,2)+
+    "，p="+(res.pIntercept<0.001?"&lt;0.001":fmt(res.pIntercept,3))+"。</p>";
+  html+='<div class="table-scroll"><table><tr><th>参考值</th><th>次数</th><th>测量均值</th><th>平均偏倚</th></tr>'+
+    res.byRef.map(function(r){return "<tr><td>"+fmt(r.ref)+"</td><td>"+r.n+"</td><td>"+fmt(r.mean)+
+      "</td><td>"+(r.bias>=0?"+":"")+fmt(r.bias)+"</td></tr>";}).join("")+"</table></div>";
+  html+='<canvas class="chart" id="chart-linear" aria-label="线性回归图"></canvas>';
+  chartDraws.push(function(){var cv=$("chart-linear");if(cv)scatterChart(cv,res);});
+  var text="%线性 = |斜率|×100 = "+pct(res.pctLinearity)+"。判定口径：≤5% 合格，5%–10% 有条件接受，&gt;10% 不合格。"+
+    (res.p<0.05&&res.pctLinearity>5?"偏倚随量程变化明显，检查量具在全量程内的校准，必要时分段校准或限制使用范围。":
+     "偏倚随量程的变化在可接受范围内。");
+  html+=verdictLine(res.verdict.level,"<strong>结论："+esc(res.verdict.label)+"。</strong>"+text)+"</section>";
+  return{html:html,summary:{name:"线性",value:pct(res.pctLinearity),sub:"R²="+fmt(res.r2,3),verdict:res.verdict}};
+}
+function sectionStability(data){
+  var res=analyzeStability(data.rows);
+  if(res.error)return{html:'<section class="card">'+secHead("稳定性","",{level:"bad",label:"数据不足"})+
+    verdictLine("bad",esc(res.error))+"</section>",summary:null};
+  var html='<section class="card">'+secHead("稳定性（Xbar-R 控制图）",
+    res.subs.length+" 个子组 × 每组 "+res.n+" 个"+(res.truncated?"（子组大小不一致，已按最小组截取）":""),res.verdict);
+  html+='<div class="kpis">'+kpi("总均值 X̿",fmt(res.xbb))+kpi("平均极差 R̄",fmt(res.rBar))+
+    kpi("Xbar 控制限",fmt(res.lclX)+" ~ "+fmt(res.uclX))+kpi("失控子组",res.ooc.length+" 个")+"</div>";
+  html+='<canvas class="chart" id="chart-xbar" aria-label="Xbar 控制图"></canvas>';
+  html+='<canvas class="chart" id="chart-r" aria-label="R 控制图"></canvas>';
+  chartDraws.push(function(){var a=$("chart-xbar"),b=$("chart-r");
+    if(a)controlChart(a,res.subs,"xbar",res.xbb,res.uclX,res.lclX,"oocX","子组均值");
+    if(b)controlChart(b,res.subs,"range",res.rBar,res.uclR,res.lclR,"oocR","子组极差");});
+  html+='<div class="table-scroll"><table><tr><th>子组</th><th>均值</th><th>极差</th><th>状态</th></tr>'+
+    res.subs.map(function(s){var st=s.oocX?"Xbar 失控":(s.oocR?"R 失控":"受控");
+      return "<tr><td>"+esc(s.name)+"</td><td>"+fmt(s.xbar)+"</td><td>"+fmt(s.range)+"</td><td>"+
+      (st==="受控"?st:'<strong style="color:var(--bad)">'+st+"</strong>")+"</td></tr>";}).join("")+"</table></div>";
+  var text=res.ooc.length===0?"所有子组均在控制限内，测量系统随时间稳定。":
+    "失控子组："+res.ooc.map(function(s){return esc(s.name);}).join("、")+
+    "。测量系统存在特殊原因变差（如漂移、环境变化、量具状态改变），应查明原因后重新研究；稳定性未确认前，GR&R 等结论需谨慎使用。";
+  html+=verdictLine(res.verdict.level,"<strong>结论："+esc(res.verdict.label)+"。</strong>"+text);
+  html+='<p class="note">控制限常数 A2/D3/D4 按子组大小 n='+res.n+" 取值；判定采用点出控制限这一条准则。</p></section>";
+  return{html:html,summary:{name:"稳定性",value:res.ooc.length?res.ooc.length+" 个失控":"全部受控",
+    sub:res.subs.length+" 个子组",verdict:res.verdict}};
+}
+function sectionAttribute(data){
+  var res=analyzeAttribute(data.rows);
+  if(res.error)return{html:'<section class="card">'+secHead("属性一致性","",{level:"bad",label:"数据不足"})+
+    verdictLine("bad",esc(res.error))+"</section>",summary:null};
+  var o=res.overall;
+  var html='<section class="card">'+secHead("属性一致性（计数型）",
+    res.per.length+" 位检验员，共 "+o.total+" 次判定",res.verdict);
+  html+='<div class="kpis">'+kpi("有效性",pct(o.effectiveness))+kpi("漏判率",pct(o.miss))+
+    kpi("误判率",pct(o.falseAlarm))+kpi("Fleiss Kappa（全体与标准）",o.fleissAllVsStd==null?"—":fmt(o.fleissAllVsStd,3))+"</div>";
+  html+='<div class="table-scroll"><table><tr><th>检验员</th><th>内一致性</th><th>与标准一致</th>'+
+    "<th>有效性</th><th>漏判率</th><th>误判率</th><th>Cohen Kappa</th><th>Fleiss Kappa（与标准）</th></tr>"+
+    res.per.map(function(s){return "<tr><td>"+esc(s.name)+"</td><td>"+pct(s.within)+"</td><td>"+pct(s.vsStd)+
+      "</td><td>"+pct(s.effectiveness)+"</td><td>"+pct(s.miss)+"</td><td>"+pct(s.falseAlarm)+
+      "</td><td>"+(s.kappa==null?"—":fmt(s.kappa,3))+"</td><td>"+(s.fleissVsStd==null?"—":fmt(s.fleissVsStd,3))+"</td></tr>";}).join("")+
+    "<tr><td><strong>整体</strong></td><td>"+pct(o.within)+"</td><td>"+pct(o.vsStd)+"</td><td>"+
+    pct(o.effectiveness)+"</td><td>"+pct(o.miss)+"</td><td>"+pct(o.falseAlarm)+"</td><td>"+
+    (o.kappa==null?"—":fmt(o.kappa,3))+"</td><td>"+(o.fleissAllVsStd==null?"—":fmt(o.fleissAllVsStd,3))+"</td></tr></table></div>";
+  html+='<div class="table-scroll"><table><tr><th>Minitab 式一致性（以零件为分母）</th><th>一致率</th><th>Fleiss Kappa</th></tr>'+
+    "<tr><td>检验员之间（Between Appraisers：同一零件全部判定相同）</td><td>"+pct(o.between)+"</td><td>"+(o.fleissBetween==null?"—":fmt(o.fleissBetween,3))+"</td></tr>"+
+    "<tr><td>全体与标准（All Appraisers vs Standard：全部判定与标准相同）</td><td>"+pct(o.allVsStd)+"</td><td>"+(o.fleissAllVsStd==null?"—":fmt(o.fleissAllVsStd,3))+"</td></tr></table></div>";
+  html+='<canvas class="chart" id="chart-attr" aria-label="属性一致性图"></canvas>';
+  chartDraws.push(function(){var cv=$("chart-attr");if(!cv)return;
+    var items=[];res.per.forEach(function(s){
+      items.push({label:s.name+" 有效性",value:s.effectiveness||0});});
+    items.push({label:"整体有效性",value:o.effectiveness||0,color:cssVar("--accent")});
+    barChart(cv,items,"%",[90]);});
+  var notes=[];
+  if(o.miss!=null&&o.miss>2)notes.push("漏判率 "+pct(o.miss)+" 偏高：不合格品被判为合格的风险大，应优先改进（培训、临界样件、判定标准图示）。");
+  if(o.falseAlarm!=null&&o.falseAlarm>5)notes.push("误判率 "+pct(o.falseAlarm)+" 偏高：合格品被误判为不合格，造成不必要的报废/返工。");
+  if(o.fleissAllVsStd!=null)notes.push("Fleiss Kappa（全体与标准，Minitab 口径）="+fmt(o.fleissAllVsStd,3)+"（&gt;0.75 一致性好，0.4–0.75 一般，&lt;0.4 差）。");
+  html+=verdictLine(res.verdict.level,"<strong>结论："+esc(res.verdict.label)+"。</strong>"+notes.join(""));
+  html+='<p class="note">口径：有效性=与标准一致的判定次数占比；漏判率=标准不合格却判合格的占比；误判率=标准合格却判不合格的占比；'+
+    "检验员内一致性=同一零件多次判定全一致的零件占比；与标准一致性=同一零件多次判定全与标准一致的占比。"+
+    "Cohen Kappa 为判定-标准配对口径；Fleiss Kappa 为 Minitab 属性一致性口径（标准作为一次额外判定参与）。"+
+    "判定：有效性≥90% 且漏判率≤2% 且误判率≤5% 合格；有效性&lt;80% 或漏判/误判率&gt;10% 不合格；其余有条件接受。</p></section>";
+  return{html:html,summary:{name:"属性一致性",value:pct(o.effectiveness),
+    sub:"漏判 "+pct(o.miss)+" · 误判 "+pct(o.falseAlarm),verdict:res.verdict}};
+}
+function applyTolOverride(data){
+  var usl=parseFloat($("in-usl").value),lsl=parseFloat($("in-lsl").value);
+  if(!(isFinite(usl)&&isFinite(lsl)&&usl>lsl))return data;
+  var copy=JSON.parse(JSON.stringify(data));
+  ["grr","grrNested","bias","linear"].forEach(function(k){
+    if(copy[k]){copy[k].params=copy[k].params||{};copy[k].params.USL=usl;copy[k].params.LSL=lsl;}});
+  return copy;
+}
+function renderReport(){
+  var data=applyTolOverride(lastData);
+  chartDraws=[];
+  var sections=[],summaries=[];
+  if(data.grr){var r1=sectionGRR(data.grr);sections.push(r1.html);if(r1.summary)summaries.push(r1.summary);}
+  if(data.grrNested){var r1n=sectionGRRNested(data.grrNested);sections.push(r1n.html);if(r1n.summary)summaries.push(r1n.summary);}
+  if(data.bias){var r2=sectionBias(data.bias);sections.push(r2.html);if(r2.summary)summaries.push(r2.summary);}
+  if(data.linear){var r3=sectionLinear(data.linear);sections.push(r3.html);if(r3.summary)summaries.push(r3.summary);}
+  if(data.stability){var r4=sectionStability(data.stability);sections.push(r4.html);if(r4.summary)summaries.push(r4.summary);}
+  if(data.attribute){var r5=sectionAttribute(data.attribute);sections.push(r5.html);if(r5.summary)summaries.push(r5.summary);}
+  if(!sections.length){
+    $("report").innerHTML='<div class="card">'+verdictLine("bad",
+      "没有识别到可分析的数据。请确认使用配套模板，工作表名（GR&R / GR&R嵌套 / 偏倚 / 线性 / 稳定性 / 属性）与表头未被修改。")+"</div>";
+    return;
+  }
+  var now=new Date();
+  var head='<div class="card"><div class="sec-head"><div><h2>MSA 分析报告</h2>'+
+    '<div class="desc">数据来源：'+esc(lastSource)+" · 生成时间："+now.toLocaleString("zh-CN")+
+    " · 依据 AIAG MSA 第四版</div></div></div>"+
+    '<div class="summary">'+summaries.map(function(s){
+      return '<div class="sum-card"><div class="name">'+esc(s.name)+'</div><div class="val">'+esc(s.value)+
+        '</div><div class="sub">'+esc(s.sub)+'</div><div style="margin-top:6px">'+chip(s.verdict)+"</div></div>";
+    }).join("")+"</div></div>";
+  $("report").innerHTML=head+sections.join("");
+  requestAnimationFrame(function(){chartDraws.forEach(function(f){f();});});
+  $("report").scrollIntoView({behavior:"smooth",block:"start"});
+}
+function showWarnings(warnings){
+  var box=$("warnings");
+  if(!warnings||!warnings.length){box.style.display="none";box.innerHTML="";return;}
+  box.style.display="block";
+  box.innerHTML="<strong>数据提示</strong><ul>"+warnings.map(function(w){
+    return "<li>"+esc(w)+"</li>";}).join("")+"</ul>";
+}
+function setData(data,warnings,source){
+  lastData=data;lastWarnings=warnings||[];lastSource=source;
+  showWarnings(lastWarnings);
+  $("status").textContent="已载入："+source;
+  renderReport();
+}
+function loadSample(){
+  var data=JSON.parse(JSON.stringify(SAMPLE));
+  if(data.attribute)data.attribute.rows=data.attribute.rows.map(function(r){
+    return[r[0],r[1],normJudge(r[2]),normJudge(r[3])];});
+  setData(data,[],"示例数据（与 Excel 模板中的示例一致）");
+}
+function handleFile(file){
+  if(!file)return;
+  if(typeof XLSX==="undefined"){
+    $("status").textContent="Excel 解析库未能加载（需要联网加载 SheetJS）。请检查网络后刷新页面；示例数据仍可使用。";
+    return;
+  }
+  $("status").textContent="正在解析 "+file.name+" …";
+  file.arrayBuffer().then(function(buf){
+    var wb=XLSX.read(buf,{type:"array"});
+    var sheets={};
+    wb.SheetNames.forEach(function(name){
+      sheets[name]=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:null});});
+    var parsed=parseSheets(sheets);
+    setData(parsed.data,parsed.warnings,file.name);
+  }).catch(function(err){
+    $("status").textContent="解析失败："+(err&&err.message?err.message:err)+"。请确认文件是 .xlsx / .xls 格式。";
+  });
+}
+$("btn-sample").addEventListener("click",loadSample);
+$("btn-print").addEventListener("click",function(){window.print();});
+var drop=$("drop"),fileInput=$("file");
+drop.addEventListener("click",function(){fileInput.click();});
+drop.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();fileInput.click();}});
+["dragenter","dragover"].forEach(function(ev){drop.addEventListener(ev,function(e){
+  e.preventDefault();drop.classList.add("over");});});
+["dragleave","drop"].forEach(function(ev){drop.addEventListener(ev,function(e){
+  e.preventDefault();drop.classList.remove("over");});});
+drop.addEventListener("drop",function(e){
+  var f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];handleFile(f);});
+fileInput.addEventListener("change",function(){handleFile(fileInput.files[0]);fileInput.value="";});
+["in-usl","in-lsl"].forEach(function(id){$(id).addEventListener("change",function(){
+  if(lastData)renderReport();});});
+var resizeTimer=null;
+window.addEventListener("resize",function(){clearTimeout(resizeTimer);
+  resizeTimer=setTimeout(function(){chartDraws.forEach(function(f){f();});},180);});
+if(typeof XLSX==="undefined"){
+  $("status").textContent="提示：Excel 解析库尚未加载（需联网）。「载入示例数据」可离线查看完整报告。";
+}
+</script>
+</body>
+</html>
