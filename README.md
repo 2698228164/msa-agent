@@ -55,9 +55,14 @@ USL/LSL 为公差上下限，可选填。填了会额外计算 %公差；不填�
 - 均值-极差法 K1 按 AIAG 工作表常数（仅随测量次数）；Minitab Xbar-R 法的 EV 用 d2*（g=操作员×零件），零件/操作员很少时 EV 会有小差异，标准 3×10×3 设计下一致。
 - 报告结论为自动判定，正式审核提交前请由质量工程师复核数据采集方式（盲测、零件代表性等）。
 
+## Agent 技能包
+
+`skill/msa-analysis/` 是可复用的 Agent 技能包：把该目录复制到 Claude Code 的 `~/.claude/skills/`（或 Codex、Antigravity 的技能目录），Agent 即可根据数据结构判断分析类型（交叉/嵌套 GR&R、偏倚、线性、稳定性、属性一致性），调用 `scripts/msa.py` 计算并解读报告。计算引擎为纯 Python 标准库（读 xlsx 需 openpyxl），自带 Minitab 基准断言测试。安装与用法见 `skill/msa-analysis/README.md`。
+
 ## 文件清单
 
-- `index.html` — 应用本体（单文件）
+- `index.html` — 网页版应用本体（单文件）
+- `skill/msa-analysis/` — Agent 技能包（SKILL.md + 计算脚本 + 参考文档 + 测试）
 - `MSA数据模板.xlsx` — 数据模板（带示例数据）
 - `assets/MSA数据模板.xlsx` — 同一份模板的副本，供页面里的「下载 Excel 模板」链接使用，请与 `index.html` 保持相对位置
 - `README.md` — 本说明
